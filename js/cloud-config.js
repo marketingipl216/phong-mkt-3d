@@ -12,6 +12,6 @@
  */
 export const CLOUD_CONFIG = {
   // Ví dụ: "https://ipl-mkt-office-default-rtdb.asia-southeast1.firebasedatabase.app"
-  databaseURL: "",
+  databaseURL: "https://ipl-mkt-office-default-rtdb.asia-southeast1.firebasedatabase.app",
   defaultRoom: "ipl-mkt-main"
 };
