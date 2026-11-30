@@ -14,6 +14,8 @@ import { createLegoMinifigure } from "./minifigure3d.js";
 import { MultiplayerEngine } from "./multiplayer.js";
 import { buildPantryRoom } from "./pantry3d.js";
 import { createLifeSim, applyActionAnim, POI_ACTIONS, ACTIVITIES, SOCIALS, MILKTEA_FLAVORS } from "./lifesim.js";
+import { buildPartyRoom } from "./party3d.js";
+import { createParty } from "./party.js";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -312,6 +314,8 @@ const PANTRY_CAM_POS = new THREE.Vector3(-12.5, 14.5, 15.5);
 const PANTRY_CAM_TARGET = new THREE.Vector3(-26.0, 1.2, -3.0);
 const STUDIO_CAM_POS = new THREE.Vector3(31.5, 11.5, 11.5);
 const STUDIO_CAM_TARGET = new THREE.Vector3(26.0, 1.5, -3.5);
+const PARTY_CAM_POS = new THREE.Vector3(44.0, 21.0, 24.0);
+const PARTY_CAM_TARGET = new THREE.Vector3(46.5, 0.8, -1.0);
 camera.position.copy(DEFAULT_CAM_POS);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -345,12 +349,14 @@ scene.add(hemiLight);
 
 const dirLight = new THREE.DirectionalLight("#fff8eb", 1.35);
 dirLight.position.set(22, 34, 24);
+dirLight.target.position.set(12, 0, 0);
+scene.add(dirLight.target);
 dirLight.castShadow = true;
 dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 2;
-dirLight.shadow.camera.far = 110;
-const d = 46;
+dirLight.shadow.camera.far = 130;
+const d = 58;
 dirLight.shadow.camera.left = -d;
 dirLight.shadow.camera.right = d;
 dirLight.shadow.camera.top = d;
@@ -365,6 +371,7 @@ scene.add(fillLight);
 // Build 3D IPL Office World (+ phòng Pantry bên trái)
 const worldParts = buildIplOfficeWorld(scene);
 const pantryParts = buildPantryRoom(worldParts.world);
+const partyParts = buildPartyRoom(worldParts.world);
 
 // Spawn 8 Articulated 3D LEGO Minifigures
 state.members.forEach((member, idx) => {
@@ -418,6 +425,36 @@ const lifesim = createLifeSim({
   },
   hudParent: document.getElementById("workspaceMain")
 });
+
+// --- Party Room: 8 nhân vật khách hoạt động độc lập (chỉ trong Party Room) ---
+const party = createParty({
+  scene,
+  room: partyParts,
+  actors: state.actors,
+  controlledId: () => state.controlledId,
+  getMember: (id) => getMember(id),
+  collides: (x, z, pad) => collidesWithObstacle(x, z, pad),
+  buildWalkPath,
+  moveActorToward: (actor, dx, dz, speed, dt) => moveActorToward(actor, dx, dz, speed, dt),
+  say: (id, text, dur) => showSpeech3D(id, text, dur),
+  ticker: (text) => updateTicker(text),
+  setHeld: (id, kind) => lifesim.setHeld(id, kind),
+  getHeld: (id) => lifesim.getHeld(id),
+  boost: (id, eff) => lifesim.boost(id, eff),
+  publishPose: (force) => {
+    const a = state.actors[state.controlledId];
+    if (a) mp.publishPose({ x: a.x, z: a.z, rotY: a.rotY, seated: a.seated, moving: a.moving }, force);
+  },
+  beforePlayerTask: () => {
+    if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
+    state.clickTarget = null;
+    worldParts.targetMarker.visible = false;
+    closeInteractionPanel();
+  },
+  onGuestClick: (gid) => openInteractionPanel({ type: "guest", id: gid })
+});
+window.__party = party;
+window.__ipl3d = { camera, controls, state };
 
 // Wire POI pin clicks -> open Contextual Person-to-Object Interaction Panel!
 worldParts.poiMarkers.forEach(({ poi, element }) => {
@@ -581,6 +618,7 @@ function updateHeldItemHud() {
   const lbl = document.getElementById("heldItemLabel");
   if (lbl && hasItem) lbl.textContent = lifesim.heldLabel(state.controlledId);
   if (hasItem) el.btnSipCoffee.textContent = ["lunchbox", "noodle", "fruit", "snack"].includes(player.heldItem) ? "Ăn" : "Uống";
+  el.btnSipCoffee.style.display = hasItem && ["mic", "cue", "cig"].includes(player.heldItem) ? "none" : "";
 }
 
 function setCameraMode(mode) {
@@ -646,7 +684,10 @@ function openInteractionPanel(target) {
     btn.type = "button";
     btn.className = "ix-btn";
     btn.textContent = label;
-    btn.addEventListener("click", onClick);
+    btn.addEventListener("click", (ev) => {
+      party.cancelPlayer();
+      onClick(ev);
+    });
     el.interactionActions.appendChild(btn);
   };
 
@@ -734,6 +775,28 @@ function openInteractionPanel(target) {
       closeInteractionPanel();
       openInspector(other.id);
     });
+  } else if (target.type === "guest") {
+    const info = party.guestInfo(target.id);
+    if (!info) return;
+    el.interactionBadge.textContent = "🍻 Party Room";
+    el.interactionTargetName.textContent = `${info.name} (${info.role}) • ${info.doing}`;
+    const G = [
+      ["beer", "🍺 Mời beer"],
+      ["toast", "🍻 Hô \"1-2-3 DÔ\""],
+      ["dongkhoi", "🍺 Đồng khởi cùng uống bia"],
+      ["pool", "🎱 Rủ đánh bida"],
+      ["karaoke", "🎤 Rủ hát karaoke"]
+    ];
+    G.forEach(([kind, label]) => addBtn(label, () => {
+      party.playerInteract(kind, target.id);
+      closeInteractionPanel();
+    }));
+    addBtn("👋 Chào sếp", () => {
+      myActor.waveTimer = 1.2;
+      showSpeech3D(me.id, `👋 Em chào ${info.name}!`, 2800);
+      setTimeout(() => showSpeech3D(target.id, `Chào ${me.name}! Vô làm vài ly nè 🍻`, 3000), 500);
+      closeInteractionPanel();
+    });
   } else if (target.type === "seat") {
     el.interactionBadge.textContent = "🪑 Người ↔ Vật dụng";
     el.interactionTargetName.textContent = target.label;
@@ -792,7 +855,14 @@ function openInteractionPanel(target) {
       });
     }
 
-    if (poi && poi.pantry) {
+    const partyMenu = party.poiMenu(target.id);
+    if (partyMenu) {
+      el.interactionBadge.textContent = "🍻 Party Room";
+      partyMenu.forEach(([act, label]) => addBtn(label, () => {
+        party.playerPoi(act);
+        closeInteractionPanel();
+      }));
+    } else if (poi && poi.pantry) {
       // đồ vật trong Pantry chỉ dùng các hành động life-sim ở trên
     } else if (target.id === "coffee") {
       addBtn("🎉 Pha mời cả phòng", () => {
@@ -1023,10 +1093,14 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   raycaster.setFromCamera(pointer, camera);
 
   // 1. Check click on any 3D minifigure
-  const figRoots = state.members.map((m) => state.actors[m.id].fig.root);
+  const figRoots = state.members.map((m) => state.actors[m.id].fig.root).concat(party.figRoots());
   const hitFigs = raycaster.intersectObjects(figRoots, true);
   if (hitFigs.length > 0 && hitFigs[0].object.userData.memberId) {
     const targetId = hitFigs[0].object.userData.memberId;
+    if (party.isGuest(targetId)) {
+      openInteractionPanel({ type: "guest", id: targetId });
+      return;
+    }
     if (targetId !== state.controlledId) {
       openInteractionPanel({ type: "member", id: targetId });
     } else {
@@ -1055,6 +1129,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
       if (!collidesWithObstacle(tx, tz, 0.26)) {
         const player = state.actors[state.controlledId];
         if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
+        party.cancelPlayer();
         state.clickTarget = buildWalkPath(player.x, player.z, tx, tz);
         worldParts.targetMarker.position.set(tx, 0, tz);
         worldParts.targetMarker.visible = true;
@@ -1084,6 +1159,7 @@ window.addEventListener("keydown", (e) => {
     state.clickTarget = null;
     worldParts.targetMarker.visible = false;
     if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
+    party.cancelPlayer();
   } else if (k === "v") {
     e.preventDefault();
     setCameraMode(state.cameraMode === "fpv" ? "orbit" : "fpv");
@@ -1485,7 +1561,9 @@ function bindUiEvents() {
       lunchbox: "🍱 Cơm nhà vẫn ngon nhất!",
       noodle: "🍜 Mì nóng hổi!",
       fruit: "🍎 Giòn ngọt!",
-      snack: "🍪 Ăn vặt chút cho vui!"
+      snack: "🍪 Ăn vặt chút cho vui!",
+      beer: "🍺 Beer mát lạnh, đã quá!",
+      liquor: "🥃 Khà... rượu ngon!"
     };
     lifesim.queue(me.id, "sip");
     showSpeech3D(me.id, lines[held] || "😋 Ngon!", 2600);
@@ -1503,6 +1581,16 @@ function bindUiEvents() {
       camera.position.copy(PANTRY_CAM_POS);
       controls.target.copy(PANTRY_CAM_TARGET);
       updateTicker("🧋 Đang xem phòng Pantry — bếp, bàn ăn, sofa và quầy trà sữa IPL!");
+    });
+  }
+
+  const btnCamParty = document.getElementById("btnCamParty");
+  if (btnCamParty) {
+    btnCamParty.addEventListener("click", () => {
+      setCameraMode("orbit");
+      camera.position.copy(PARTY_CAM_POS);
+      controls.target.copy(PARTY_CAM_TARGET);
+      updateTicker("🍻 Đang xem Party Room — bàn tiệc, bếp nướng, quầy bia, bida, karaoke!");
     });
   }
 
@@ -1726,6 +1814,16 @@ function animate() {
       }
     });
 
+    party.guestIds.forEach((gid) => {
+      const g = party.guestPos(gid);
+      const d = Math.hypot(g.x - player.x, g.z - player.z);
+      if (d < 2.6 && d < bestDist) {
+        const info = party.guestInfo(gid);
+        bestDist = d;
+        best = { type: "guest", id: gid, label: `Tương tác với ${info.name} (${info.role})` };
+      }
+    });
+
     POIS_3D.forEach((poi) => {
       const d = Math.hypot(poi.x - player.x, poi.z - player.z);
       if (d < poi.radius && d < bestDist) {
@@ -1763,6 +1861,8 @@ function animate() {
   // 3b. Pantry appliance animations + Life-sim (nhu cầu, hàng đợi hành động, tự chủ)
   pantryParts.update(dt, elapsed);
   lifesim.update(dt, elapsed);
+  partyParts.update(dt, elapsed);
+  party.update(dt, elapsed);
   drawerRefreshTimer -= dt;
   if (state.inspectedId && drawerRefreshTimer <= 0) {
     drawerRefreshTimer = 1.0;

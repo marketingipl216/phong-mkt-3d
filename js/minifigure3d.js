@@ -229,16 +229,93 @@ function buildHeadsetMesh() {
   return group;
 }
 
+// Áo vest / sơ mi cho nhân vật khách (lãnh đạo) — khác áo polo IPL của team MKT
+function createOutfitTexture(base, tie, style) {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, 256, 256);
+  if (style === "suit") {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(84, 0);
+    ctx.lineTo(128, 150);
+    ctx.lineTo(172, 0);
+    ctx.fill();
+    ctx.fillStyle = tie;
+    ctx.beginPath();
+    ctx.moveTo(118, 10);
+    ctx.lineTo(138, 10);
+    ctx.lineTo(134, 120);
+    ctx.lineTo(128, 135);
+    ctx.lineTo(122, 120);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,0.35)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(84, 0);
+    ctx.lineTo(128, 150);
+    ctx.lineTo(172, 0);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.8)";
+    [170, 205].forEach((y) => { ctx.beginPath(); ctx.arc(128, y, 6, 0, Math.PI * 2); ctx.fill(); });
+  } else if (style === "icare") {
+    // Áo đồng phục iCare60: trắng, viền cổ đỏ, logo ngực trái
+    ctx.fillStyle = tie;
+    ctx.fillRect(0, 0, 256, 14);
+    ctx.beginPath();
+    ctx.moveTo(78, 0); ctx.lineTo(128, 58); ctx.lineTo(178, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = base;
+    ctx.beginPath();
+    ctx.moveTo(98, 0); ctx.lineTo(128, 36); ctx.lineTo(158, 0); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e5e7eb";
+    ctx.fillRect(0, 248, 256, 8);
+    const tex0 = new THREE.CanvasTexture(c);
+    tex0.colorSpace = THREE.SRGBColorSpace;
+    const img = new Image();
+    img.onload = () => {
+      const w = 200;
+      const h = (img.height / img.width) * w;
+      ctx.drawImage(img, 28, 92, w, h);
+      tex0.needsUpdate = true;
+    };
+    img.src = "assets/logo-icare60.png";
+    return tex0;
+  } else {
+    // sơ mi: cổ áo + hàng cúc + túi ngực
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.beginPath();
+    ctx.moveTo(90, 0); ctx.lineTo(128, 40); ctx.lineTo(166, 0); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(125, 40, 6, 216);
+    for (let y = 70; y < 256; y += 45) { ctx.beginPath(); ctx.arc(128, y, 5, 0, Math.PI * 2); ctx.fill(); }
+    ctx.strokeStyle = "rgba(0,0,0,0.25)";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(160, 80, 50, 50);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export function createLegoMinifigure(member, statusColor) {
   const root = new THREE.Group();
   root.userData = { type: "member", memberId: member.id };
 
   const yellowMat = new THREE.MeshStandardMaterial({ color: "#ffd12e", roughness: 0.25, metalness: 0.03 });
-  const shirtBlueMat = new THREE.MeshStandardMaterial({ color: "#0d72b9", roughness: 0.3, metalness: 0.03 });
-  const collarBlueMat = new THREE.MeshStandardMaterial({ color: "#09548c", roughness: 0.28, metalness: 0.04 });
+  const outfit = member.appearance.outfit || null; // { style: "suit"|"shirt", color, tie }
+  const shirtBlueMat = new THREE.MeshStandardMaterial({ color: outfit ? outfit.color : "#0d72b9", roughness: 0.3, metalness: 0.03 });
+  const collarBlueMat = new THREE.MeshStandardMaterial({ color: outfit ? (outfit.style === "icare" ? outfit.tie : outfit.color) : "#09548c", roughness: 0.28, metalness: 0.04 });
+  const cuffMat = outfit && outfit.style === "icare" ? new THREE.MeshStandardMaterial({ color: outfit.tie, roughness: 0.3 }) : null;
   const khakiMat = new THREE.MeshStandardMaterial({ color: member.appearance.pantsColor || "#d5be9a", roughness: 0.36, metalness: 0.02 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.35 });
-  const torsoMat = new THREE.MeshStandardMaterial({ map: getPoloTexture(), roughness: 0.32, metalness: 0.04 });
+  const torsoMat = new THREE.MeshStandardMaterial({
+    map: outfit ? createOutfitTexture(outfit.color, outfit.tie || "#b91c1c", outfit.style) : getPoloTexture(),
+    roughness: 0.32,
+    metalness: 0.04
+  });
   const isFemale = member.appearance.gender === "female";
 
   // Ground Selection / Control Ring
@@ -333,6 +410,12 @@ export function createLegoMinifigure(member, statusColor) {
     const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.085, 0.25, 10), shirtBlueMat);
     sleeve.position.y = -0.125;
     sleeve.castShadow = true;
+    if (cuffMat) {
+      // viền tay áo màu đỏ
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.092, 0.05, 10), cuffMat);
+      cuff.position.y = -0.235;
+      pivot.add(cuff);
+    }
 
     const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.26, 10), yellowMat);
     forearm.position.set(0, -0.34, 0.04);

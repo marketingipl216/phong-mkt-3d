@@ -32,6 +32,14 @@ Phòng làm việc ảo **3D LEGO (Three.js WebGL)** dành cho team Marketing **
 
 ---
 
+## Party Room 🍻 (bên phải Chợ Tech Studio)
+
+- Phòng 24×26m: bàn tiệc lớn 12 ghế, bếp nướng + bếp từ, tủ lạnh beer, quầy bia rượu, bàn bida, sân khấu karaoke, khu hút thuốc có vách kính.
+- 8 nhân vật khách hoạt động độc lập và chỉ đi lại trong Party Room (không sang phòng MKT / Chợ Tech): Anh Tú (Giám đốc), Anh Lỳ (GĐ IPL Q5), Vinh (Lead iCare Q5), Minh (Lead iCare TB), Tân (Lead IPL TB), Đạt (Lead IPL Q5), Khương (Lead iRecovery), Hòa (Lead iMobile TB). Vinh, Minh, Khương, Hòa mặc đồng phục iCare60.
+- Khách tự ngồi nhậu, lấy beer, nướng thịt, ra quầy bar, đánh bida theo cặp, hát karaoke, ra khu hút thuốc, và định kỳ cả bàn hô "1-2-3 DÔ".
+- Người chơi click một nhân vật khách: Mời beer, Hô "1-2-3 DÔ", Đồng khởi cùng uống bia, Rủ đánh bida, Rủ hát karaoke. Click đồ vật trong phòng để ngồi bàn, lấy beer, nướng thịt, hát solo...
+- Code: `js/party3d.js` (dựng phòng), `js/party.js` (AI khách + tương tác), dữ liệu trong `js/data.js` (PARTY, PARTY_GUESTS). Đổi tên/chức danh/trang phục trong `PARTY_GUESTS`.
+
 ## Hướng dẫn đẩy lên GitHub → Vercel (0 bước build!)
 
 Dự án viết bằng **ES Modules thuần + Import Map CDN (Three.js)** nên **không cần `npm install` hay build step**.

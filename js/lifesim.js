@@ -198,7 +198,7 @@ export function moodOf(needs) {
 }
 
 // ===== Đồ cầm tay =====
-function buildHeldMesh(kind, color) {
+export function buildHeldMesh(kind, color) {
   const g = new THREE.Group();
   const m = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, ...extra });
   if (kind === "milktea") {
@@ -228,6 +228,32 @@ function buildHeldMesh(kind, color) {
     g.add(top);
   } else if (kind === "fruit") {
     g.add(new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), m("#ef4444")));
+  } else if (kind === "beer") {
+    // Lon/chai beer xanh lá + bọt
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.24, 12), m(color || "#15803d", { metalness: 0.5, roughness: 0.25 })));
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.1, 10), m(color || "#15803d", { metalness: 0.5 }));
+    neck.position.y = 0.17;
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.09, 12), m("#facc15"));
+    g.add(neck, label);
+  } else if (kind === "liquor") {
+    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.12, 12), m("#fbbf24", { transparent: true, opacity: 0.8 }));
+    g.add(glass);
+  } else if (kind === "mic") {
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.022, 0.26, 10), m("#111827", { metalness: 0.6 }));
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), m("#9ca3af", { metalness: 0.8 }));
+    head.position.y = 0.16;
+    g.add(handle, head);
+  } else if (kind === "cig") {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.14, 6), m("#f5f5f4"));
+    c.rotation.z = Math.PI / 2;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 4), new THREE.MeshBasicMaterial({ color: "#f97316" }));
+    tip.position.x = 0.075;
+    g.add(c, tip);
+  } else if (kind === "cue") {
+    const cue = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.03, 1.5, 8), m("#d6a26b"));
+    cue.rotation.x = Math.PI / 2;
+    cue.position.z = 0.35;
+    g.add(cue);
   } else {
     // snack
     g.add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.06), m("#facc15")));
@@ -245,7 +271,12 @@ const HELD_LABEL = {
   lunchbox: "🍱 Đang cầm hộp cơm",
   noodle: "🍜 Đang cầm ly mì",
   fruit: "🍎 Đang cầm trái cây",
-  snack: "🍪 Đang cầm đồ ăn vặt"
+  snack: "🍪 Đang cầm đồ ăn vặt",
+  beer: "🍺 Đang cầm chai beer",
+  liquor: "🥃 Đang cầm ly rượu",
+  mic: "🎤 Đang cầm micro",
+  cig: "🚬 Đang cầm điếu thuốc",
+  cue: "🎱 Đang cầm cơ bida"
 };
 const SIP_EFFECTS = {
   coffee: { energy: 10, thirst: 4 },
@@ -255,7 +286,9 @@ const SIP_EFFECTS = {
   lunchbox: { hunger: 18 },
   noodle: { hunger: 18 },
   fruit: { hunger: 10 },
-  snack: { hunger: 8, fun: 4 }
+  snack: { hunger: 8, fun: 4 },
+  beer: { thirst: 10, fun: 8, social: 4 },
+  liquor: { fun: 10, energy: -3 }
 };
 
 // =====================================================================
@@ -983,6 +1016,7 @@ export function createLifeSim(ctx) {
     heldLabel: (id) => HELD_LABEL[L[id]?.held] || "",
     getRel,
     relLevel,
+    boost: (id, eff, scale = 1) => { if (L[id]) addNeeds(id, eff, scale); },
     mood: (id) => moodOf(L[id].needs),
     renderDrawerCard,
     renderHud
@@ -1142,6 +1176,69 @@ export function applyActionAnim(actor, elapsed) {
       f.leftArmPivot.rotation.z = 0.4;
       head.rotation.z = 0.15;
       head.rotation.x = -0.1;
+      break;
+    case "cheer": {
+      // Nâng ly "1-2-3 dô"
+      if (actor.seated) sitLegs(); else standLegs();
+      const up = Math.abs(Math.sin(t * 5 + ph));
+      R.x = -2.3 - up * 0.5;
+      R.z = -0.15;
+      L.x = -0.9 + up * 0.3;
+      f.body.position.y = (actor.seated ? 0.12 : 0) + up * 0.05;
+      head.rotation.x = -0.18;
+      break;
+    }
+    case "chug": {
+      // Đồng khởi: ngửa cổ uống cạn
+      if (actor.seated) sitLegs(); else standLegs();
+      R.x = -2.45;
+      R.z = -0.45;
+      L.x = -0.3;
+      f.leftArmPivot.rotation.z = 0.5;
+      head.rotation.x = -0.55 + Math.sin(t * 6) * 0.04;
+      f.body.rotation.x = -0.12;
+      break;
+    }
+    case "smoke": {
+      standLegs();
+      const c = (t * 0.6 + ph) % 3;
+      const up = c < 1.2 ? Math.sin((c / 1.2) * Math.PI) : 0;
+      R.x = -0.5 - up * 1.6;
+      R.z = -up * 0.55;
+      L.x = -0.9;
+      f.leftArmPivot.rotation.z = 0.6;
+      head.rotation.y = Math.sin(t * 0.5 + ph) * 0.3;
+      head.rotation.x = -up * 0.15;
+      break;
+    }
+    case "sing": {
+      standLegs();
+      R.x = -2.25 + Math.sin(t * 3) * 0.08;
+      R.z = -0.5;
+      L.x = -1.2 + Math.sin(t * 2.2 + ph) * 0.9;
+      f.leftArmPivot.rotation.z = 0.2 + Math.sin(t * 2.2) * 0.3;
+      f.body.rotation.y = Math.sin(t * 2) * 0.25;
+      f.body.position.y = Math.abs(Math.sin(t * 4)) * 0.05;
+      head.rotation.x = -0.12 + Math.sin(t * 4) * 0.06;
+      head.rotation.z = Math.sin(t * 2) * 0.1;
+      break;
+    }
+    case "cue": {
+      // Cúi người đẩy cơ
+      standLegs();
+      const stroke = Math.sin(t * 2.4 + ph);
+      f.body.rotation.x = 0.42;
+      R.x = -1.3 + stroke * 0.25;
+      L.x = -1.45;
+      f.leftArmPivot.rotation.z = 0.25;
+      head.rotation.x = -0.3;
+      break;
+    }
+    case "watch":
+      if (actor.seated) sitLegs(); else standLegs();
+      head.rotation.y = Math.sin(t * 0.8 + ph) * 0.15;
+      L.x = -0.5 + Math.max(0, Math.sin(t * 6 + ph)) * -1.6;
+      R.x = -0.5 + Math.max(0, Math.sin(t * 6 + ph + 0.4)) * -1.6;
       break;
     case "highfive":
       R.x = -2.8;

@@ -488,11 +488,11 @@ export function buildIplOfficeWorld(scene) {
   // Invisible unified floor raycast plane covering ALL 3 rooms (Pantry + MKT + Studio) for Click-to-Move!
   const pantryW = 16;
   const floorPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(totalW + pantryW, floorD),
+    new THREE.PlaneGeometry(totalW + pantryW + 24, floorD),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   floorPlane.rotation.x = -Math.PI / 2;
-  floorPlane.position.set((studioW - pantryW) / 2, 0.05, 0); // center X = 0
+  floorPlane.position.set((studioW - pantryW + 24) / 2, 0.05, 0); // phủ -34..58 (Pantry → Party Room)
   world.add(floorPlane);
 
   // Phòng MKT Baseplate (Pastel Blue LEGO slab)
@@ -1117,7 +1117,7 @@ export function buildIplOfficeWorld(scene) {
   POIS_3D.forEach((poi) => {
     const pin = document.createElement("button");
     pin.type = "button";
-    pin.className = "poi-3d-pin" + (poi.id === "chotech" ? " poi-chotech" : "") + (poi.pantry ? " poi-pantry" : "") + (poi.id === "milktea" ? " poi-milktea" : "");
+    pin.className = "poi-3d-pin" + (poi.id === "chotech" ? " poi-chotech" : "") + (poi.pantry ? " poi-pantry" : "") + (poi.id === "milktea" ? " poi-milktea" : "") + (poi.party ? " poi-party" : "");
     pin.dataset.poiId = poi.id;
     pin.innerHTML = `<span>${poi.icon}</span><span>${poi.label}</span>`;
     const obj = new CSS2DObject(pin);

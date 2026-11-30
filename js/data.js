@@ -13,9 +13,10 @@ export const STATUSES = [
 // - Phòng Pantry (bếp + quầy trà sữa): X in [-34.0, -18.0], Z in [-13.0, +13.0]
 // - Phòng MKT IPL: X in [-18.0, +18.0], Z in [-13.0, +13.0]
 // - Phòng Chợ Tech Studio (Livestream): X in [+18.0, +34.0], Z in [-13.0, +13.0]
+// - Party Room (tiệc tùng): X in [+34.0, +58.0], Z in [-13.0, +13.0]
 export const ROOM_BOUNDS = {
   minX: -33.2,
-  maxX: 32.6,
+  maxX: 57.4,
   minZ: -11.6,
   maxZ: 11.8
 };
@@ -38,6 +39,43 @@ export const PANTRY = {
   sofa: { x: -19.15, z: -4.0, len: 3.4 },
   sofaTable: { x: -21.6, z: -4.0 }
 };
+
+// Bố cục Party Room (bên phải Chợ Tech Studio)
+export const PARTY = {
+  minX: 34,
+  maxX: 58,
+  centerX: 46,
+  door: { z1: 3.2, z2: 7.2 }, // cửa trên tường ngăn với Chợ Tech
+  table: { x: 45, z: 2.2, w: 8, d: 2.4 },
+  kitchen: { x1: 35.0, x2: 40.8, z: -11.95, depth: 1.3, grillX: 39.4, prepX: 36.6 },
+  beerFridge: { x: 42.5, z: -11.85 },
+  bar: { x1: 44.5, x2: 51.5, z: -9.6, depth: 1.0 },
+  pool: { x: 53.6, z: 4.0, w: 2.4, l: 4.6 },
+  stage: { x1: 53.6, x2: 57.6, z1: -11.6, z2: -4.4 },
+  smoke: { x1: 51.5, x2: 57.6, z1: 8.6, z2: 12.8, gapX: 55.4 }
+};
+// Khu vực nhân vật khách (lãnh đạo) được phép đi lại — không bước sang phòng MKT / Chợ Tech
+export const PARTY_BOUNDS = { minX: 35.0, maxX: 57.4, minZ: -11.6, maxZ: 12.4 };
+
+// Nhân vật khách: Ban lãnh đạo & các Lead chi nhánh — hoạt động độc lập trong Party Room
+export const PARTY_GUESTS = [
+  { id: "tu", name: "Anh Tú", role: "Giám đốc", accent: "#facc15", badgeColor: "#b45309",
+    appearance: { gender: "male", hairStyle: "shortNeat", hairColor: "#1f1a17", pantsColor: "#1f2937", glasses: true, headset: false, eyelashes: false, outfit: { style: "suit", color: "#1e293b", tie: "#dc2626" } } },
+  { id: "ly", name: "Anh Lỳ", role: "GĐ IPL Q5", accent: "#facc15", badgeColor: "#b45309",
+    appearance: { gender: "male", hairStyle: "spiky", hairColor: "#2b1d17", pantsColor: "#334155", glasses: false, headset: false, eyelashes: false, outfit: { style: "suit", color: "#374151", tie: "#f59e0b" } } },
+  { id: "vinh", name: "Vinh", role: "Lead iCare Q5", accent: "#0ea5e9", badgeColor: "#0369a1",
+    appearance: { gender: "male", hairStyle: "curly", hairColor: "#3b2416", pantsColor: "#1f2937", glasses: false, headset: false, eyelashes: false, outfit: { style: "icare", color: "#ffffff", tie: "#dc2626" } } },
+  { id: "minh", name: "Minh", role: "Lead iCare TB", accent: "#14b8a6", badgeColor: "#0f766e",
+    appearance: { gender: "male", hairStyle: "shortNeat", hairColor: "#111827", pantsColor: "#d5be9a", glasses: true, headset: false, eyelashes: false, outfit: { style: "icare", color: "#ffffff", tie: "#dc2626" } } },
+  { id: "tan", name: "Tân", role: "Lead IPL TB", accent: "#6366f1", badgeColor: "#4338ca",
+    appearance: { gender: "male", hairStyle: "spiky", hairColor: "#1d1f26", pantsColor: "#1f2937", glasses: false, headset: false, eyelashes: false, outfit: { style: "shirt", color: "#6366f1" } } },
+  { id: "dat", name: "Đạt", role: "Lead IPL Q5", accent: "#f97316", badgeColor: "#c2410c",
+    appearance: { gender: "male", hairStyle: "curly", hairColor: "#2b1d17", pantsColor: "#d5be9a", glasses: false, headset: false, eyelashes: false, outfit: { style: "shirt", color: "#f97316" } } },
+  { id: "khuong", name: "Khương", role: "Lead iRecovery", accent: "#84cc16", badgeColor: "#4d7c0f",
+    appearance: { gender: "male", hairStyle: "shortNeat", hairColor: "#3e2616", pantsColor: "#1f2937", glasses: true, headset: false, eyelashes: false, outfit: { style: "icare", color: "#ffffff", tie: "#dc2626" } } },
+  { id: "hoa", name: "Hòa", role: "Lead iMobile TB", accent: "#e11d48", badgeColor: "#9f1239",
+    appearance: { gender: "male", hairStyle: "spiky", hairColor: "#111827", pantsColor: "#d5be9a", glasses: false, headset: false, eyelashes: false, outfit: { style: "icare", color: "#ffffff", tie: "#dc2626" } } }
+];
 
 export const DEFAULT_MEMBERS = [
   {
@@ -461,7 +499,23 @@ export const POIS_3D = [
   { id: "dining", icon: "🍱", label: "Bàn ăn", x: -26.5, z: -1.6, radius: 2.4, pinY: 2.4, pantry: true,
     title: "Bàn ăn chung", subtitle: "Ăn trưa, ngồi tán gẫu" },
   { id: "sofa", icon: "🛋️", label: "Sofa nghỉ", x: -20.6, z: -4.0, radius: 1.9, pinY: 2.4, pantry: true,
-    title: "Góc sofa nghỉ ngơi", subtitle: "Ngả lưng nạp năng lượng" }
+    title: "Góc sofa nghỉ ngơi", subtitle: "Ngả lưng nạp năng lượng" },
+
+  // ===== PARTY ROOM =====
+  { id: "party_table", icon: "🍲", label: "Bàn tiệc", x: 45, z: 2.2, radius: 2.2, pinY: 3.0, party: true,
+    title: "Bàn tiệc lớn", subtitle: "Lẩu, nướng, bia" },
+  { id: "beer_fridge", icon: "🍺", label: "Tủ bia", x: 42.5, z: -10.3, radius: 1.6, pinY: 3.9, party: true,
+    title: "Tủ lạnh bia", subtitle: "Bia lạnh luôn sẵn" },
+  { id: "party_bar", icon: "🍸", label: "Quầy bar", x: 48, z: -8.4, radius: 2.4, pinY: 3.4, party: true,
+    title: "Quầy bia rượu", subtitle: "Cocktail, shot, bia tươi" },
+  { id: "party_kitchen", icon: "🍖", label: "Bếp nướng", x: 38.0, z: -10.4, radius: 2.2, pinY: 3.0, party: true,
+    title: "Bếp nấu & nướng BBQ", subtitle: "Nướng thịt, nấu lẩu" },
+  { id: "pool", icon: "🎱", label: "Bàn bida", x: 53.6, z: 4.0, radius: 2.6, pinY: 2.4, party: true,
+    title: "Bàn bida", subtitle: "Làm một ván" },
+  { id: "karaoke", icon: "🎤", label: "Karaoke", x: 55.4, z: -8.0, radius: 2.4, pinY: 4.4, party: true,
+    title: "Dàn karaoke", subtitle: "Hát một bài" },
+  { id: "smoking", icon: "🚬", label: "Khu hút thuốc", x: 54.5, z: 10.8, radius: 2.2, pinY: 3.0, party: true,
+    title: "Khu hút thuốc", subtitle: "Khu riêng có kính ngăn" }
 ];
 
 // Minimal solid desk boxes & room divider wall (with wide 8-unit doorway at Z in [-6.2, +1.8]!)
@@ -503,6 +557,21 @@ export const OBSTACLES = [
   // Divider wall between MKT Room & Chợ Tech Studio (leaves HUGE open doorway Z: -6.2 to +1.8!)
   { minX: 17.5, maxX: 18.5, minZ: -13.0, maxZ: -6.2 },
   { minX: 17.5, maxX: 18.5, minZ: 1.8, maxZ: 13.0 },
+
+  // Tường ngăn Chợ Tech ↔ Party Room (cửa Z: 3.2 → 7.2)
+  { minX: 33.6, maxX: 34.5, minZ: -13.0, maxZ: 3.2 },
+  { minX: 33.6, maxX: 34.5, minZ: 7.2, maxZ: 13.0 },
+  // ===== PARTY ROOM =====
+  { minX: 41.0, maxX: 49.0, minZ: 1.0, maxZ: 3.4 }, // bàn tiệc
+  { minX: 35.0, maxX: 40.8, minZ: -13.0, maxZ: -11.3 }, // dãy bếp
+  { minX: 41.65, maxX: 43.35, minZ: -13.0, maxZ: -11.1 }, // tủ bia
+  { minX: 44.5, maxX: 51.5, minZ: -10.1, maxZ: -9.1 }, // quầy bar
+  { minX: 44.5, maxX: 51.5, minZ: -13.0, maxZ: -12.2 }, // kệ rượu
+  { minX: 52.4, maxX: 54.8, minZ: 1.7, maxZ: 6.3 }, // bàn bida
+  { minX: 51.4, maxX: 55.4, minZ: 8.5, maxZ: 8.7 }, // vách kính khu hút thuốc
+  { minX: 51.4, maxX: 51.6, minZ: 8.5, maxZ: 13.0 },
+  { minX: 56.6, maxX: 57.6, minZ: -11.8, maxZ: -10.6 }, // loa karaoke
+  { minX: 53.7, maxX: 54.3, minZ: -8.5, maxZ: -7.5 }, // màn hình nhắc lời
 
   // Chợ Tech Studio Livestream Desk
   { minX: 23.6, maxX: 28.8, minZ: -5.4, maxZ: -3.6 },
