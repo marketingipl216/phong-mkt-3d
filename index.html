@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phòng MKT 3D Virtual — IPL LEGO Cloud Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js",
+        "three/addons/renderers/CSS2DRenderer.js": "./vendor/three/CSS2DRenderer.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Command Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-badge" title="IPL® — Information Power Link">
+          <img src="./assets/logo-ipl.png" alt="IPL Logo" class="brand-logo-img" />
+          <div class="brand-text">
+            <h1>Phòng MKT 3D</h1>
+            <p>Information Power Link • Chợ Tech</p>
+          </div>
+        </div>
+
+        <nav class="team-filters" id="teamFilters" aria-label="Lọc theo nhóm">
+          <button class="filter-pill active" data-team="all"><span class="pill-dot dot-all"></span> Tất cả <span class="pill-count">8</span></button>
+          <button class="filter-pill" data-team="leader"><span class="pill-dot dot-leader"></span> Leader</button>
+          <button class="filter-pill" data-team="seo"><span class="pill-dot dot-seo"></span> SEO</button>
+          <button class="filter-pill" data-team="media"><span class="pill-dot dot-media"></span> Media</button>
+          <button class="filter-pill" data-team="cskh"><span class="pill-dot dot-cskh"></span> CSKH</button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <button class="action-btn btn-cloud" id="btnCloud" title="Kết nối Cloud Multiplayer (Firebase + Vercel)">
+          <span class="cloud-dot" id="cloudDot"></span>
+          <span id="cloudStatusLabel">Local Sync</span>
+          <span class="online-pill" id="onlineCountPill">1 online</span>
+        </button>
+
+        <button class="action-btn btn-standup" id="btnStandup" title="Trí gọi cả phòng đi ra giữa phòng họp nhanh">
+          <span>📢</span>
+          <span class="btn-label">Họp nhanh</span>
+        </button>
+
+        <button class="action-btn btn-live active" id="btnAiToggle" title="Bật/tắt chế độ AI tự di chuyển cho các nhân vật chưa có người điều khiển">
+          <span class="live-indicator"></span>
+          <span class="btn-label">AI Tự đi</span>
+        </button>
+
+        <button class="action-btn btn-icon-only" id="btnThemeMode" title="Chuyển chế độ Ngày / Tăng ca tối">🌙</button>
+        <button class="action-btn btn-icon-only" id="btnOpenKpi" title="Mở Dashboard KPI Team">📊</button>
+      </div>
+    </header>
+
+    <!-- 3D Game Viewport -->
+    <main class="workspace-main" id="workspaceMain">
+      <div class="canvas-stage" id="canvasStage">
+        <!-- Three.js WebGL Canvas + CSS2D Layer injected here -->
+        <div class="loading-overlay" id="loadingOverlay">
+          <div class="loader-brick">IPL</div>
+          <p id="loadingMessage">Đang khởi tạo Phòng MKT 3D LEGO...</p>
+          <div id="loadingHelp" style="display:none;max-width:480px;text-align:center;font-size:13px;line-height:1.6;color:#142645;background:#ffffff;padding:14px 18px;border-radius:14px;box-shadow:0 12px 30px rgba(20,38,69,0.16);"></div>
+        </div>
+      </div>
+
+      <!-- Top-Left Playable Character Switcher HUD -->
+      <div class="hud-character-bar" id="characterBar" aria-label="Chọn nhân vật điều khiển">
+        <div class="hud-bar-title">🎮 Đóng vai:</div>
+        <div class="hud-avatars" id="hudAvatars"></div>
+      </div>
+
+      <!-- Top-Right 3D Camera Controls HUD -->
+      <div class="hud-camera-controls">
+        <button class="cam-btn active" id="btnCamOrbit" title="Xoay camera tự do 360°">🌐 Xoay 360°</button>
+        <button class="cam-btn" id="btnCamFollow" title="Camera bám theo nhân vật đang điều khiển">🎯 Bám theo</button>
+        <button class="cam-btn cam-fpv" id="btnCamFpv" title="Góc nhìn thứ nhất từ mắt nhân vật (Phím V)">👁️ Góc nhìn 1</button>
+        <button class="cam-btn" id="btnCamReset" title="Xem toàn cảnh cả 2 phòng">🏠 Toàn cảnh</button>
+        <button class="cam-btn cam-chotech" id="btnCamStudio" title="Di chuyển góc nhìn tới phòng Chợ Tech Studio Livestream">🎙️ Chợ Tech</button>
+        <button class="cam-btn" id="btnReturnSeat" title="Đưa nhân vật về ngồi tại bàn làm việc">🪑 Về bàn ngồi</button>
+        <div class="cam-zoom-row">
+          <button class="cam-btn cam-mini" id="btnZoomIn" title="Phóng to">＋</button>
+          <button class="cam-btn cam-mini" id="btnZoomOut" title="Thu nhỏ">－</button>
+        </div>
+      </div>
+
+      <!-- First-Person View Reticle & Banner -->
+      <div class="fpv-reticle" id="fpvReticle" aria-hidden="true"></div>
+      <div class="fpv-banner" id="fpvBanner" aria-hidden="true">
+        <span>👁️ <strong>Góc nhìn thứ nhất</strong> — Kéo chuột xoay góc nhìn • <strong>WASD</strong> đi lại • <strong>E</strong> tương tác • <strong>V</strong> thoát</span>
+        <button type="button" class="fpv-exit-btn" id="btnExitFpv">Thoát FPV</button>
+      </div>
+
+      <!-- Held Item Pill (e.g., Holding Coffee Mug!) -->
+      <div class="held-item-pill" id="heldItemPill" aria-hidden="true">
+        <span>☕ Đang cầm cà phê</span>
+        <button type="button" id="btnSipCoffee">Uống</button>
+        <button type="button" id="btnDropCoffee">Đặt xuống</button>
+      </div>
+
+      <!-- Contextual Interaction Bar (Person-to-Person & Person-to-Object Quick Actions!) -->
+      <div class="interaction-panel" id="interactionPanel" aria-hidden="true">
+        <div class="interaction-header">
+          <span class="interaction-badge" id="interactionBadge">🤝 Tương tác</span>
+          <strong id="interactionTargetName">Dương (Tech SEO)</strong>
+          <button type="button" class="interaction-close" id="btnCloseInteraction" aria-label="Đóng">✕</button>
+        </div>
+        <div class="interaction-actions" id="interactionActions"></div>
+        <form class="quick-assign-form" id="quickAssignForm" style="display:none;">
+          <input type="text" id="quickAssignInput" class="text-input" maxlength="80" placeholder="Nhập đầu việc muốn giao nhanh..." />
+          <button type="submit" class="mini-save-btn">Giao việc</button>
+        </form>
+      </div>
+
+      <!-- Floating Proximity Prompt [E] -->
+      <button type="button" class="proximity-prompt" id="proximityPrompt" aria-hidden="true">
+        <kbd>E</kbd>
+        <span id="proximityText">Trao đổi</span>
+      </button>
+
+      <!-- Bottom Game HUD Dock: Controls Hint + Chat Bar + Live Ticker -->
+      <div class="bottom-game-dock" id="bottomGameDock">
+        <div class="controls-hint">
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <strong>Click sàn</strong> để đi • <strong>Kéo chuột</strong> xoay 3D
+        </div>
+
+        <form class="chat-form" id="chatForm">
+          <span class="chat-speaker-tag" id="chatSpeakerTag">Trí</span>
+          <input
+            type="text"
+            id="chatInput"
+            class="chat-input"
+            maxlength="70"
+            placeholder="Nhập tin nhắn nổi trên đầu nhân vật (Enter)..."
+            autocomplete="off"
+          />
+          <button type="submit" class="chat-send-btn">Gửi</button>
+        </form>
+
+        <div class="live-ticker">
+          <span class="ticker-badge">LIVE</span>
+          <span class="ticker-text" id="tickerText">Chọn nhân vật ở góc trái, dùng WASD hoặc Click sàn để đi lại trong phòng 3D!</span>
+        </div>
+      </div>
+
+      <!-- Right Slide-Over Member Inspector Drawer -->
+      <aside class="inspector-drawer" id="inspectorDrawer" aria-hidden="true">
+        <div class="drawer-header">
+          <div class="drawer-title-group">
+            <div class="member-avatar-badge" id="drawerAvatar">T</div>
+            <div>
+              <div class="drawer-name-row">
+                <h2 id="drawerName">Trí</h2>
+                <span class="role-chip" id="drawerRole">Leader</span>
+              </div>
+              <p class="drawer-team" id="drawerTeam">MKT Leader</p>
+            </div>
+          </div>
+          <button class="close-btn" id="btnCloseDrawer" aria-label="Đóng">✕</button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="drawer-quick-control">
+            <button type="button" class="control-takeover-btn" id="btnControlMember">🎮 Điều khiển nhân vật này</button>
+          </div>
+
+          <div class="panel-card">
+            <div class="card-label">Trạng thái hiện tại</div>
+            <div class="status-grid" id="statusGrid"></div>
+            <div class="custom-status-row">
+              <input type="text" id="customStatusInput" class="text-input" maxlength="48" placeholder="Cập nhật hoạt động..." />
+              <button class="mini-save-btn" id="btnSaveStatus">Lưu</button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="card-label">Gửi tương tác 3D</div>
+            <div class="reaction-bar" id="reactionBar">
+              <button class="react-btn" data-emoji="☕" data-label="Mời cà phê">☕ Cà phê</button>
+              <button class="react-btn" data-emoji="🔥" data-label="Cháy quá!">🔥 Cháy</button>
+              <button class="react-btn" data-emoji="👏" data-label="High-five!">👏 Khen</button>
+              <button class="react-btn" data-emoji="💡" data-label="Ý tưởng hay!">💡 Idea</button>
+              <button class="react-btn" data-emoji="📣" data-label="Ping nhẹ!">📣 Ping</button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="card-label">Phụ trách chuyên môn</div>
+            <p class="member-bio" id="drawerBio"></p>
+            <div class="skills-wrap" id="drawerSkills"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="card-label-row">
+              <span class="card-label">Đầu việc hôm nay</span>
+              <span class="task-progress-text" id="taskProgressText">0/0</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="taskProgressFill"></div></div>
+            <ul class="task-list" id="taskList"></ul>
+            <form class="add-task-form" id="addTaskForm">
+              <input type="text" id="newTaskInput" class="text-input" placeholder="+ Thêm đầu việc mới..." maxlength="80" required />
+              <button type="submit" class="mini-save-btn">Thêm</button>
+            </form>
+          </div>
+
+          <div class="panel-card metrics-row" id="drawerMetrics"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Shared Modal for POIs & Cloud Sync Setup -->
+  <div class="modal-backdrop" id="modalBackdrop" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-header">
+        <div class="modal-title-wrap">
+          <span class="modal-icon" id="modalIcon">📊</span>
+          <div>
+            <h3 id="modalTitle">Tiêu đề</h3>
+            <p id="modalSubtitle">Mô tả</p>
+          </div>
+        </div>
+        <button class="close-btn" id="btnCloseModal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var msgEl = document.getElementById("loadingMessage");
+      var helpEl = document.getElementById("loadingHelp");
+      function showHelp(title, html) {
+        if (msgEl) msgEl.textContent = title;
+        if (helpEl) {
+          helpEl.innerHTML = html;
+          helpEl.style.display = "block";
+        }
+      }
+      if (window.location.protocol === "file:") {
+        showHelp(
+          "Không thể chạy 3D khi mở trực tiếp bằng file://",
+          "Trình duyệt chặn tải module 3D khi nhấp đúp trực tiếp <code>index.html</code> (chính sách bảo mật CORS).<br><br>" +
+          "👉 <strong>Cách mở cực nhanh trên Windows:</strong> Hãy nhấp đúp file <code>Chay-Phong-MKT-3D.bat</code> ngay trong thư mục dự án, hoặc mở link <strong>http://127.0.0.1:8787/</strong>.<br>" +
+          "☁️ Khi đẩy lên <strong>GitHub → Vercel</strong>, mở link <code>https://...</code> sẽ chạy ngay lập tức!"
+        );
+        return;
+      }
+      window.addEventListener("error", function (e) {
+        if (!window.__IPL_3D_READY__) {
+          showHelp(
+            "Gặp lỗi khi khởi tạo 3D",
+            "Chi tiết: <code>" + (e.message || "Lỗi tải module hoặc WebGL") + "</code><br><br>" +
+            "<button onclick='location.reload()' style='padding:7px 14px;border:none;border-radius:8px;background:#da2633;color:#fff;font-weight:700;cursor:pointer;'>↻ Tải lại trang</button>"
+          );
+        }
+      });
+      setTimeout(function () {
+        if (!window.__IPL_3D_READY__) {
+          showHelp(
+            "Khởi tạo 3D đang chậm hơn dự kiến",
+            "Hãy đảm bảo trình duyệt bật tăng tốc phần cứng (WebGL) hoặc bấm tải lại trang.<br><br>" +
+            "<button onclick='location.reload()' style='padding:7px 14px;border:none;border-radius:8px;background:#da2633;color:#fff;font-weight:700;cursor:pointer;'>↻ Tải lại trang</button>"
+          );
+        }
+      }, 6500);
+    })();
+  </script>
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
