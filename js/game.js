@@ -215,6 +215,8 @@ const state = {
   nightMode: false,
   standupActive: false,
   keys: new Set(),
+  panKeys: new Set(),
+  joy: { x: 0, z: 0, active: false },
   clickTarget: null,
   nearestTarget: null, // { type: "member"|"poi"|"seat", id, label }
   activeInteraction: null,
@@ -307,7 +309,7 @@ function updateTicker(text) {
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#cce5f8");
 
-const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 240);
+const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 320);
 const DEFAULT_CAM_POS = new THREE.Vector3(9.0, 35.0, 45.0);
 const DEFAULT_CAM_TARGET = new THREE.Vector3(-5.0, 0.8, 0.5);
 const PANTRY_CAM_POS = new THREE.Vector3(-12.5, 14.5, 15.5);
@@ -316,6 +318,15 @@ const STUDIO_CAM_POS = new THREE.Vector3(31.5, 11.5, 11.5);
 const STUDIO_CAM_TARGET = new THREE.Vector3(26.0, 1.5, -3.5);
 const PARTY_CAM_POS = new THREE.Vector3(44.0, 21.0, 24.0);
 const PARTY_CAM_TARGET = new THREE.Vector3(46.5, 0.8, -1.0);
+const OVERVIEW_CAM_POS = new THREE.Vector3(12.0, 76.0, 64.0);
+const OVERVIEW_CAM_TARGET = new THREE.Vector3(12.0, 0.5, 0.5);
+const ROOM_VIEWS = {
+  overview: { pos: OVERVIEW_CAM_POS, target: OVERVIEW_CAM_TARGET, ticker: "🗺️ Toàn bộ văn phòng: Pantry • Phòng MKT • Chợ Tech Studio • Party Room" },
+  pantry: { pos: PANTRY_CAM_POS, target: PANTRY_CAM_TARGET, ticker: "🧋 Đang xem phòng Pantry — bếp, bàn ăn, sofa và quầy trà sữa IPL!" },
+  main: { pos: DEFAULT_CAM_POS, target: DEFAULT_CAM_TARGET, ticker: "🏢 Đang xem Phòng MKT chính — bàn làm việc của cả team!" },
+  chotech: { pos: STUDIO_CAM_POS, target: STUDIO_CAM_TARGET, ticker: "🎙️ Đang xem phòng Chợ Tech Studio Livestream (tone cam vàng)!" },
+  party: { pos: PARTY_CAM_POS, target: PARTY_CAM_TARGET, ticker: "🍻 Đang xem Party Room — bàn tiệc, bếp nướng, quầy bia, bida, karaoke!" }
+};
 camera.position.copy(DEFAULT_CAM_POS);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -331,6 +342,9 @@ labelRenderer.domElement.style.position = "absolute";
 labelRenderer.domElement.style.top = "0";
 labelRenderer.domElement.style.left = "0";
 labelRenderer.domElement.style.pointerEvents = "none";
+// Lớp nhãn 3D nằm DƯỚI các bảng HUD (không còn đè lên bảng nhu cầu / nút camera)
+labelRenderer.domElement.style.zIndex = "1";
+labelRenderer.domElement.style.isolation = "isolate";
 el.canvasStage.appendChild(labelRenderer.domElement);
 
 // Orbit Controls (Full 360° rotation + zoom)
@@ -338,10 +352,58 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.target.copy(DEFAULT_CAM_TARGET);
-controls.minDistance = 8;
-controls.maxDistance = 92;
-controls.maxPolarAngle = Math.PI / 2.15;
-controls.minPolarAngle = 0.25;
+controls.minDistance = 4;
+controls.maxDistance = 140;
+controls.maxPolarAngle = Math.PI / 2.08;
+controls.minPolarAngle = 0.02;
+// Kéo phòng (pan) trượt trên mặt sàn thay vì theo màn hình → lướt qua các phòng tự nhiên
+controls.screenSpacePanning = false;
+controls.panSpeed = 1.15;
+controls.rotateSpeed = 0.85;
+controls.zoomSpeed = 1.1;
+// Lăn chuột zoom thẳng vào chỗ con trỏ đang chỉ (zoom tới phòng nào thì vào phòng đó)
+controls.zoomToCursor = true;
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// Giới hạn vùng camera được lướt tới: phủ cả 4 phòng (Pantry → Party Room)
+const CAM_BOUNDS = { minX: -40, maxX: 64, minZ: -22, maxZ: 24 };
+const _camClampDelta = new THREE.Vector3();
+function clampCameraTarget() {
+  const t = controls.target;
+  const cx = Math.max(CAM_BOUNDS.minX, Math.min(CAM_BOUNDS.maxX, t.x));
+  const cz = Math.max(CAM_BOUNDS.minZ, Math.min(CAM_BOUNDS.maxZ, t.z));
+  const cy = Math.max(0, Math.min(6, t.y));
+  _camClampDelta.set(cx - t.x, cy - t.y, cz - t.z);
+  if (_camClampDelta.lengthSq() > 0) {
+    t.add(_camClampDelta);
+    camera.position.add(_camClampDelta);
+  }
+  if (camera.position.y < 1.2) camera.position.y = 1.2;
+}
+
+// Bay camera mượt (thay vì nhảy cụt) — dùng cho nút phòng, toàn cảnh, bám theo
+const camFly = { active: false, t: 0, dur: 0.9, fromPos: new THREE.Vector3(), fromTgt: new THREE.Vector3(), toPos: new THREE.Vector3(), toTgt: new THREE.Vector3() };
+function flyCamera(pos, target, dur = 0.95) {
+  camFly.fromPos.copy(camera.position);
+  camFly.fromTgt.copy(controls.target);
+  camFly.toPos.copy(pos);
+  camFly.toTgt.copy(target);
+  camFly.t = 0;
+  camFly.dur = dur;
+  camFly.active = true;
+}
+function stepCameraFly(dt) {
+  if (!camFly.active) return;
+  camFly.t = Math.min(1, camFly.t + dt / camFly.dur);
+  const k = camFly.t < 0.5 ? 4 * camFly.t ** 3 : 1 - (-2 * camFly.t + 2) ** 3 / 2;
+  camera.position.lerpVectors(camFly.fromPos, camFly.toPos, k);
+  controls.target.lerpVectors(camFly.fromTgt, camFly.toTgt, k);
+  if (camFly.t >= 1) camFly.active = false;
+}
+// Người dùng chạm/kéo → huỷ bay để không giành quyền điều khiển
+controls.addEventListener("start", () => { camFly.active = false; });
 
 // Lighting (Day + Overtime Night transition)
 const hemiLight = new THREE.HemisphereLight("#ffffff", "#b8d6f0", 0.95);
@@ -622,6 +684,7 @@ function updateHeldItemHud() {
 }
 
 function setCameraMode(mode) {
+  const prevMode = state.cameraMode;
   state.cameraMode = mode;
   el.btnCamOrbit.classList.toggle("active", mode === "orbit");
   el.btnCamFollow.classList.toggle("active", mode === "follow");
@@ -647,10 +710,45 @@ function setCameraMode(mode) {
     state.clickTarget = null;
     worldParts.targetMarker.visible = false;
     updateTicker(`👁️ Đã bật Góc nhìn thứ nhất của ${getMember(state.controlledId).name} — kéo chuột xoay đầu, WASD đi lại, E tương tác!`);
-  } else if (mode === "orbit") {
-    camera.position.copy(DEFAULT_CAM_POS);
-    controls.target.copy(DEFAULT_CAM_TARGET);
+  } else if (player && prevMode === "fpv") {
+    // Thoát góc nhìn 1 → lùi camera ra sau lưng nhân vật thay vì nhảy về phòng chính
+    const back = new THREE.Vector3(-Math.sin(player.rotY), 0, -Math.cos(player.rotY));
+    camera.position.set(player.x + back.x * 11, 10.5, player.z + back.z * 11);
+    controls.target.set(player.x, 1.0, player.z);
+    flyCamera(new THREE.Vector3(player.x + back.x * 12, 11.5, player.z + back.z * 12), new THREE.Vector3(player.x, 1.0, player.z), 0.5);
+  } else if (player && mode === "follow") {
+    // Giữ hướng nhìn hiện tại, chỉ kéo camera về gần nhân vật
+    const off = new THREE.Vector3().subVectors(camera.position, controls.target);
+    const dist = Math.min(Math.max(off.length(), 10), 20);
+    off.setLength(dist);
+    if (off.y < 5) off.y = 5;
+    const tgt = new THREE.Vector3(player.x, 1.0, player.z);
+    flyCamera(tgt.clone().add(off), tgt, 0.7);
   }
+}
+
+function goToRoom(room) {
+  const v = ROOM_VIEWS[room];
+  if (!v) return;
+  if (state.cameraMode !== "orbit") setCameraMode("orbit");
+  flyCamera(v.pos, v.target);
+  updateTicker(v.ticker);
+  closeCamMenuOnMobile();
+}
+
+function currentRoomOf(x) {
+  if (x < -18) return "pantry";
+  if (x < 17.5) return "main";
+  if (x < 34) return "chotech";
+  return "party";
+}
+
+function closeCamMenuOnMobile() {
+  if (!window.matchMedia("(max-width: 820px), (max-height: 500px) and (pointer: coarse)").matches) return;
+  const hud = document.getElementById("camHud");
+  if (hud) hud.classList.remove("open");
+  const t = document.getElementById("btnCamMenu");
+  if (t) t.setAttribute("aria-expanded", "false");
 }
 
 function closeInteractionPanel() {
@@ -1155,6 +1253,18 @@ window.addEventListener("keydown", (e) => {
   if (isTyping) return;
 
   const k = e.key.toLowerCase();
+  const roomKeys = { "0": "overview", "1": "pantry", "2": "main", "3": "chotech", "4": "party" };
+  if (roomKeys[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    goToRoom(roomKeys[e.key]);
+    return;
+  }
+  if (e.shiftKey && state.cameraMode === "orbit" && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+    // Shift + WASD/mũi tên: lướt camera qua lại giữa các phòng (nhân vật đứng yên)
+    e.preventDefault();
+    state.panKeys.add(k);
+    return;
+  }
   if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
     state.keys.add(k);
     state.clickTarget = null;
@@ -1171,8 +1281,68 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("keyup", (e) => {
-  state.keys.delete(e.key.toLowerCase());
+  const k = e.key.toLowerCase();
+  state.keys.delete(k);
+  state.panKeys.delete(k);
+  if (k === "shift") state.panKeys.clear();
 });
+window.addEventListener("blur", () => { state.keys.clear(); state.panKeys.clear(); });
+
+// --- Joystick ảo cho điện thoại / máy tính bảng ---
+const IS_TOUCH = window.matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+const IS_SMALL = () => window.matchMedia("(max-width: 820px), (max-height: 500px) and (pointer: coarse)").matches;
+if (IS_TOUCH) document.body.classList.add("touch-ui");
+(function setupJoystick() {
+  const pad = document.getElementById("touchJoystick");
+  const knob = document.getElementById("joyKnob");
+  if (!pad || !knob) return;
+  let pid = null;
+  let cx = 0;
+  let cy = 0;
+  const R = 42;
+  const update = (x, y) => {
+    let dx = x - cx;
+    let dy = y - cy;
+    const len = Math.hypot(dx, dy);
+    if (len > R) { dx = (dx / len) * R; dy = (dy / len) * R; }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const dead = 0.18;
+    const nx = dx / R;
+    const nz = -dy / R;
+    const mag = Math.hypot(nx, nz);
+    state.joy.x = mag < dead ? 0 : nx;
+    state.joy.z = mag < dead ? 0 : nz;
+  };
+  pad.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    pid = e.pointerId;
+    pad.setPointerCapture(pid);
+    const r = pad.getBoundingClientRect();
+    cx = r.left + r.width / 2;
+    cy = r.top + r.height / 2;
+    state.joy.active = true;
+    pad.classList.add("active");
+    state.clickTarget = null;
+    worldParts.targetMarker.visible = false;
+    if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
+    party.cancelPlayer();
+    // Camera tự bám theo khi đi bằng joystick (vẫn xoay/zoom bằng 1–2 ngón được)
+    if (state.cameraMode === "orbit") setCameraMode("follow");
+    update(e.clientX, e.clientY);
+  });
+  pad.addEventListener("pointermove", (e) => { if (e.pointerId === pid) update(e.clientX, e.clientY); });
+  const end = (e) => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    state.joy.active = false;
+    state.joy.x = 0;
+    state.joy.z = 0;
+    knob.style.transform = "translate(0, 0)";
+    pad.classList.remove("active");
+  };
+  pad.addEventListener("pointerup", end);
+  pad.addEventListener("pointercancel", end);
+})();
 
 // --- Inspector Drawer ---
 function openInspector(memberId) {
@@ -1419,8 +1589,8 @@ function openPoiModal(poiId) {
       state.clickTarget = buildWalkPath(player.x, player.z, 25.0, -6.2);
       worldParts.targetMarker.position.set(25.0, 0, -6.2);
       worldParts.targetMarker.visible = true;
-      camera.position.copy(STUDIO_CAM_POS);
-      controls.target.copy(STUDIO_CAM_TARGET);
+      if (state.cameraMode !== "orbit") setCameraMode("orbit");
+      flyCamera(STUDIO_CAM_POS, STUDIO_CAM_TARGET);
       showSpeech3D(state.controlledId, "🎙️ Qua Chợ Tech Studio lên sóng ngay!", 3600);
       updateTicker(`🎬 ${me.name} đang đi qua cổng vào Chợ Tech Studio livestream!`);
     });
@@ -1537,17 +1707,16 @@ function bindUiEvents() {
   el.btnCamFpv.addEventListener("click", () => setCameraMode(state.cameraMode === "fpv" ? "orbit" : "fpv"));
   el.btnExitFpv.addEventListener("click", () => setCameraMode("orbit"));
 
-  el.btnCamReset.addEventListener("click", () => {
-    setCameraMode("orbit");
-    camera.position.copy(DEFAULT_CAM_POS);
-    controls.target.copy(DEFAULT_CAM_TARGET);
+  document.querySelectorAll(".cam-room[data-room]").forEach((b) => {
+    b.addEventListener("click", () => goToRoom(b.dataset.room));
   });
+  [el.btnCamOrbit, el.btnCamFollow, el.btnCamFpv, el.btnReturnSeat].forEach((b) => b.addEventListener("click", closeCamMenuOnMobile));
 
-  el.btnCamStudio.addEventListener("click", () => {
-    setCameraMode("orbit");
-    camera.position.copy(STUDIO_CAM_POS);
-    controls.target.copy(STUDIO_CAM_TARGET);
-    updateTicker("🎙️ Đang xem phòng Chợ Tech Studio Livestream (tone cam vàng)!");
+  const btnCamMenu = document.getElementById("btnCamMenu");
+  btnCamMenu.addEventListener("click", () => {
+    const hud = document.getElementById("camHud");
+    const open = hud.classList.toggle("open");
+    btnCamMenu.setAttribute("aria-expanded", String(open));
   });
 
   // Held Coffee Actions
@@ -1575,25 +1744,6 @@ function bindUiEvents() {
     showSpeech3D(state.controlledId, "Đã đặt xuống!", 2000);
   });
 
-  const btnCamPantry = document.getElementById("btnCamPantry");
-  if (btnCamPantry) {
-    btnCamPantry.addEventListener("click", () => {
-      setCameraMode("orbit");
-      camera.position.copy(PANTRY_CAM_POS);
-      controls.target.copy(PANTRY_CAM_TARGET);
-      updateTicker("🧋 Đang xem phòng Pantry — bếp, bàn ăn, sofa và quầy trà sữa IPL!");
-    });
-  }
-
-  const btnCamParty = document.getElementById("btnCamParty");
-  if (btnCamParty) {
-    btnCamParty.addEventListener("click", () => {
-      setCameraMode("orbit");
-      camera.position.copy(PARTY_CAM_POS);
-      controls.target.copy(PARTY_CAM_TARGET);
-      updateTicker("🍻 Đang xem Party Room — bàn tiệc, bếp nướng, quầy bia, bida, karaoke!");
-    });
-  }
 
   // Contextual Interaction Panel Events
   el.btnCloseInteraction.addEventListener("click", closeInteractionPanel);
@@ -1634,15 +1784,15 @@ function bindUiEvents() {
     showSpeech3D(m.id, "🪑 Đã về ngồi tại bàn làm việc!", 2400);
   });
 
-  el.btnZoomIn.addEventListener("click", () => {
-    const dir = new THREE.Vector3().subVectors(controls.target, camera.position).multiplyScalar(0.2);
-    if (camera.position.distanceTo(controls.target) > controls.minDistance + 1) camera.position.add(dir);
-  });
-
-  el.btnZoomOut.addEventListener("click", () => {
-    const dir = new THREE.Vector3().subVectors(camera.position, controls.target).multiplyScalar(0.22);
-    if (camera.position.distanceTo(controls.target) < controls.maxDistance - 1) camera.position.add(dir);
-  });
+  const zoomBy = (factor) => {
+    if (state.cameraMode === "fpv") return;
+    const off = new THREE.Vector3().subVectors(camera.position, controls.target);
+    const d = Math.max(controls.minDistance, Math.min(controls.maxDistance, off.length() * factor));
+    off.setLength(d);
+    flyCamera(controls.target.clone().add(off), controls.target.clone(), 0.35);
+  };
+  el.btnZoomIn.addEventListener("click", () => zoomBy(0.72));
+  el.btnZoomOut.addEventListener("click", () => zoomBy(1.38));
 
   // Proximity prompt click -> opens Contextual Interaction Panel!
   el.proximityPrompt.addEventListener("click", () => {
@@ -1713,6 +1863,8 @@ function handleResize() {
   const w = el.canvasStage.clientWidth || window.innerWidth;
   const h = el.canvasStage.clientHeight || window.innerHeight;
   camera.aspect = w / h;
+  // Màn hình dọc (điện thoại): mở rộng góc nhìn để thấy đủ phòng theo chiều ngang
+  camera.fov = camera.aspect < 0.75 ? 58 : camera.aspect < 1.1 ? 50 : 42;
   camera.updateProjectionMatrix();
   renderer.setSize(w, h);
   labelRenderer.setSize(w, h);
@@ -1724,6 +1876,9 @@ const clock = new THREE.Clock();
 let drawerRefreshTimer = 0;
 const camForward = new THREE.Vector3();
 const camRight = new THREE.Vector3();
+const _followTmp = new THREE.Vector3();
+const _upVec = new THREE.Vector3(0, 1, 0);
+let roomHighlightTimer = 0;
 
 function animate() {
   requestAnimationFrame(animate);
@@ -1755,6 +1910,12 @@ function animate() {
     if (state.keys.has("s") || state.keys.has("arrowdown")) inZ -= 1;
     if (state.keys.has("d") || state.keys.has("arrowright")) inX += 1;
     if (state.keys.has("a") || state.keys.has("arrowleft")) inX -= 1;
+    let joySpeed = 1;
+    if (state.joy.active && (state.joy.x !== 0 || state.joy.z !== 0)) {
+      inX = state.joy.x;
+      inZ = state.joy.z;
+      joySpeed = Math.min(1, Math.hypot(inX, inZ) * 1.15);
+    }
 
     if (inX !== 0 || inZ !== 0) {
       let moveX = 0;
@@ -1771,11 +1932,11 @@ function animate() {
         camera.getWorldDirection(camForward);
         camForward.y = 0;
         camForward.normalize();
-        camRight.crossVectors(camForward, new THREE.Vector3(0, 1, 0)).normalize();
+        camRight.crossVectors(camForward, _upVec).normalize();
         moveX = camForward.x * inZ + camRight.x * inX;
         moveZ = camForward.z * inZ + camRight.z * inX;
       }
-      moveActorToward(player, moveX, moveZ, 6.6, dt);
+      moveActorToward(player, moveX, moveZ, 6.6 * Math.max(0.35, joySpeed), dt);
       if (state.cameraMode === "fpv") player.rotY = state.fpvYaw;
       mp.publishPose({ x: player.x, z: player.z, rotY: player.rotY, seated: player.seated, moving: player.moving });
     } else if (Array.isArray(state.clickTarget) && state.clickTarget.length > 0) {
@@ -2013,13 +2174,47 @@ function animate() {
     camera.position.set(player.x + lookX * 0.25, eyeY, player.z + lookZ * 0.25);
     camera.lookAt(player.x + lookX * 6, eyeY + lookY * 6, player.z + lookZ * 6);
   } else if (state.cameraMode === "follow" && player) {
-    const desiredTarget = new THREE.Vector3(player.x, 1.0, player.z);
-    const desiredPos = new THREE.Vector3(player.x + 8.0, 9.5, player.z + 9.5);
-    controls.target.lerp(desiredTarget, Math.min(1, dt * 5));
-    camera.position.lerp(desiredPos, Math.min(1, dt * 4));
+    // Bám theo nhưng GIỮ góc xoay/zoom người dùng chọn: dời cả camera lẫn tâm theo nhân vật
+    if (camFly.active) {
+      camFly.toTgt.set(player.x, 1.0, player.z);
+      stepCameraFly(dt);
+    } else {
+      _followTmp.set(player.x, 1.0, player.z).sub(controls.target).multiplyScalar(Math.min(1, dt * 6));
+      controls.target.add(_followTmp);
+      camera.position.add(_followTmp);
+    }
     controls.update();
   } else {
+    stepCameraFly(dt);
+    if (state.panKeys.size && !camFly.active) {
+      // Shift + WASD: lướt camera trên mặt sàn theo hướng đang nhìn
+      camera.getWorldDirection(camForward);
+      camForward.y = 0;
+      camForward.normalize();
+      camRight.crossVectors(camForward, _upVec).normalize();
+      let px = 0, pz = 0;
+      if (state.panKeys.has("w") || state.panKeys.has("arrowup")) pz += 1;
+      if (state.panKeys.has("s") || state.panKeys.has("arrowdown")) pz -= 1;
+      if (state.panKeys.has("d") || state.panKeys.has("arrowright")) px += 1;
+      if (state.panKeys.has("a") || state.panKeys.has("arrowleft")) px -= 1;
+      const spd = Math.max(10, camera.position.distanceTo(controls.target) * 0.9) * dt;
+      _followTmp.set(camForward.x * pz + camRight.x * px, 0, camForward.z * pz + camRight.z * px).multiplyScalar(spd);
+      controls.target.add(_followTmp);
+      camera.position.add(_followTmp);
+    }
     controls.update();
+  }
+  if (state.cameraMode !== "fpv") clampCameraTarget();
+
+  // Đánh dấu phòng camera đang xem trên các nút
+  roomHighlightTimer -= dt;
+  if (roomHighlightTimer <= 0) {
+    roomHighlightTimer = 0.3;
+    const room = currentRoomOf(controls.target.x);
+    const overview = camera.position.distanceTo(controls.target) > 80;
+    document.querySelectorAll(".cam-room[data-room]").forEach((b) => {
+      b.classList.toggle("here", overview ? b.dataset.room === "overview" : b.dataset.room === room);
+    });
   }
 
   renderer.render(scene, camera);
@@ -2029,6 +2224,14 @@ function animate() {
 // --- Boot Application ---
 handleResize();
 bindUiEvents();
+if (IS_SMALL()) {
+  // Điện thoại: thu gọn bảng nhu cầu mặc định, camera nhìn gần phòng MKT hơn
+  const np = document.getElementById("needsPanel");
+  const nt = document.getElementById("needsToggle");
+  if (np && nt && !np.classList.contains("collapsed")) nt.click();
+  camera.position.set(4.0, 46.0, 50.0);
+  controls.target.set(1.0, 0.8, 0.5);
+}
 renderHudAvatars();
 setControlledCharacter("tri");
 mp.start();
