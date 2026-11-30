@@ -332,6 +332,7 @@ export class MultiplayerEngine {
     const now = Date.now();
     if (!force && now - this.lastPosPush < 110) return;
     this.lastPosPush = now;
+    const extra = (this.cb.getMyExtras && this.cb.getMyExtras()) || {};
 
     const payload = {
       clientId: this.clientId,
@@ -340,6 +341,8 @@ export class MultiplayerEngine {
       rotY: Number(pose.rotY.toFixed(2)),
       seated: Boolean(pose.seated),
       moving: Boolean(pose.moving),
+      anim: String(extra.anim || ""),
+      held: String(extra.held || ""),
       updatedAt: now
     };
 

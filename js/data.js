@@ -9,14 +9,34 @@ export const STATUSES = [
   { id: "break", label: "Nghỉ giải lao", color: "#a855f7" }
 ];
 
-// Dual-Room MEGA 3D bounds:
+// Tri-Room 3D bounds:
+// - Phòng Pantry (bếp + quầy trà sữa): X in [-34.0, -18.0], Z in [-13.0, +13.0]
 // - Phòng MKT IPL: X in [-18.0, +18.0], Z in [-13.0, +13.0]
 // - Phòng Chợ Tech Studio (Livestream): X in [+18.0, +34.0], Z in [-13.0, +13.0]
 export const ROOM_BOUNDS = {
-  minX: -16.6,
+  minX: -33.2,
   maxX: 32.6,
   minZ: -11.6,
   maxZ: 11.8
+};
+
+// Bố cục phòng Pantry (dùng chung cho dựng 3D + vị trí hành động life-sim)
+export const PANTRY = {
+  minX: -34,
+  maxX: -18,
+  centerX: -26,
+  door: { z1: 5.2, z2: 9.2 }, // cửa trổ trên tường trái phòng MKT, ngay cạnh kệ thành tích
+  fridge: { x: -32.45, z: -11.85 },
+  counter: { x1: -31.45, x2: -21.75, z: -11.95, depth: 1.3 },
+  sink: { x: -29.4 },
+  hob: { x: -27.2 },
+  microwave: { x: -25.1 },
+  coffee: { x: -22.9 },
+  water: { x: -20.1, z: -11.95 },
+  table: { x: -26.5, z: -4.0, w: 4.4, d: 2.0 },
+  bar: { x: -31.7, z1: 0.6, z2: 6.8, depth: 1.2 },
+  sofa: { x: -19.15, z: -4.0, len: 3.4 },
+  sofaTable: { x: -21.6, z: -4.0 }
 };
 
 export const DEFAULT_MEMBERS = [
@@ -387,8 +407,8 @@ export const POIS_3D = [
     icon: "🏆",
     label: "Thành tích",
     x: -16.4,
-    z: 8.2,
-    radius: 3.2,
+    z: 11.3,
+    radius: 2.6,
     title: "Kệ Thành Tích & Brand IPL",
     subtitle: "Rise Up — Grow Stronger • Bộ nhận diện & dấu ấn team MKT"
   },
@@ -421,7 +441,27 @@ export const POIS_3D = [
     radius: 3.4,
     title: "Quầy Pha Cà Phê IPL",
     subtitle: "Lấy ly cà phê 3D cầm tay hoặc pha mời đồng đội"
-  }
+  },
+
+  // ===== PHÒNG PANTRY =====
+  { id: "milktea", icon: "🧋", label: "Quầy Trà Sữa", x: -30.3, z: 3.7, radius: 2.6, pinY: 4.6, pantry: true,
+    title: "Quầy Trà Sữa IPL", subtitle: "Tự pha trà sữa, rủ đồng nghiệp đi uống" },
+  { id: "fridge", icon: "🧊", label: "Tủ lạnh", x: -32.3, z: -10.3, radius: 1.8, pinY: 4.0, pantry: true,
+    title: "Tủ lạnh Pantry", subtitle: "Đồ ăn vặt, trái cây, sữa chua" },
+  { id: "sink", icon: "🚰", label: "Bồn rửa", x: -29.4, z: -10.4, radius: 1.5, pinY: 2.4, pantry: true,
+    title: "Bồn rửa", subtitle: "Rửa ly, rửa tay" },
+  { id: "hob", icon: "🍳", label: "Bếp từ", x: -27.2, z: -10.4, radius: 1.5, pinY: 3.3, pantry: true,
+    title: "Bếp từ", subtitle: "Nấu mì, đun nước" },
+  { id: "microwave", icon: "📟", label: "Lò vi sóng", x: -25.1, z: -10.4, radius: 1.5, pinY: 2.5, pantry: true,
+    title: "Lò vi sóng", subtitle: "Hâm cơm trưa" },
+  { id: "pantry_coffee", icon: "☕", label: "Máy pha cà phê", x: -22.9, z: -10.4, radius: 1.5, pinY: 3.4, pantry: true,
+    title: "Máy pha cà phê", subtitle: "Espresso, cappuccino" },
+  { id: "water", icon: "💧", label: "Cây nước", x: -20.1, z: -10.5, radius: 1.5, pinY: 3.2, pantry: true,
+    title: "Cây nước nóng lạnh", subtitle: "Uống nước" },
+  { id: "dining", icon: "🍱", label: "Bàn ăn", x: -26.5, z: -1.6, radius: 2.4, pinY: 2.4, pantry: true,
+    title: "Bàn ăn chung", subtitle: "Ăn trưa, ngồi tán gẫu" },
+  { id: "sofa", icon: "🛋️", label: "Sofa nghỉ", x: -20.6, z: -4.0, radius: 1.9, pinY: 2.4, pantry: true,
+    title: "Góc sofa nghỉ ngơi", subtitle: "Ngả lưng nạp năng lượng" }
 ];
 
 // Minimal solid desk boxes & room divider wall (with wide 8-unit doorway at Z in [-6.2, +1.8]!)
@@ -436,8 +476,25 @@ export const OBSTACLES = [
   { minX: 7.7, maxX: 13.3, minZ: 1.75, maxZ: 3.05 },
   // Leader Trí desk + partition board
   { minX: -1.4, maxX: 1.8, minZ: 5.55, maxZ: 6.85 },
-  // Left Trophy Shelf
-  { minX: -17.2, maxX: -15.7, minZ: 6.8, maxZ: 9.6 },
+  // Left Trophy Shelf (dời sát góc trước để nhường chỗ cửa Pantry)
+  { minX: -17.2, maxX: -15.7, minZ: 9.9, maxZ: 12.7 },
+
+  // Tường trái phòng MKT (ngăn với Pantry), chừa cửa Z: 5.2 → 9.2
+  { minX: -18.5, maxX: -17.5, minZ: -13.0, maxZ: 5.2 },
+  { minX: -18.5, maxX: -17.5, minZ: 9.2, maxZ: 13.0 },
+
+  // ===== PANTRY =====
+  // Tủ lạnh + dãy tủ bếp sát tường sau + cây nước
+  { minX: -33.4, maxX: -31.5, minZ: -13.0, maxZ: -11.1 },
+  { minX: -31.5, maxX: -21.75, minZ: -13.0, maxZ: -11.3 },
+  { minX: -20.7, maxX: -19.5, minZ: -13.0, maxZ: -11.35 },
+  // Bàn ăn chung
+  { minX: -28.7, maxX: -24.3, minZ: -5.0, maxZ: -3.0 },
+  // Quầy trà sữa sát tường trái
+  { minX: -33.4, maxX: -31.1, minZ: 0.6, maxZ: 6.8 },
+  // Sofa + bàn trà
+  { minX: -19.65, maxX: -18.4, minZ: -5.7, maxZ: -2.3 },
+  { minX: -22.05, maxX: -21.15, minZ: -4.8, maxZ: -3.2 },
   // Back-left Coffee Bar
   { minX: -16.8, maxX: -13.4, minZ: -12.6, maxZ: -10.8 },
   // Back-right Robot corner

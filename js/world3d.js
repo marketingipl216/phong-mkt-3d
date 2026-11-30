@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 import { POIS_3D } from "./data.js";
 
-function makeCanvasTex(width, height, drawFn) {
+export function makeCanvasTex(width, height, drawFn) {
   const c = document.createElement("canvas");
   c.width = width;
   c.height = height;
@@ -36,7 +36,7 @@ function createLightWoodTexture() {
 }
 
 let sharedWoodTex = null;
-function getLightWoodTexture() {
+export function getLightWoodTexture() {
   if (!sharedWoodTex) sharedWoodTex = createLightWoodTexture();
   return sharedWoodTex;
 }
@@ -271,7 +271,7 @@ function createMonitorScreenTexture(theme = "seo") {
   });
 }
 
-function createPlantMesh(scale = 1) {
+export function createPlantMesh(scale = 1) {
   const g = new THREE.Group();
   const pot = new THREE.Mesh(
     new THREE.CylinderGeometry(0.22 * scale, 0.17 * scale, 0.34 * scale, 10),
@@ -294,7 +294,7 @@ function createPlantMesh(scale = 1) {
   return g;
 }
 
-function createOfficeChair(color = "#c82333") {
+export function createOfficeChair(color = "#c82333") {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.35 });
   const darkMat = new THREE.MeshStandardMaterial({ color: "#1e293b", roughness: 0.4 });
@@ -365,7 +365,7 @@ function createLaptop(screenTex, screenMats) {
   return g;
 }
 
-function createDesk(width, depth, accentColor = "#f8fafc") {
+export function createDesk(width, depth, accentColor = "#f8fafc") {
   const g = new THREE.Group();
   // Warm Light Oak Wood tabletop!
   const topMat = new THREE.MeshStandardMaterial({
@@ -485,13 +485,14 @@ export function buildIplOfficeWorld(scene) {
   const floorD = 26;
   const totalW = floorW + studioW; // 52
 
-  // Invisible unified floor raycast plane covering BOTH rooms for seamless Click-to-Move!
+  // Invisible unified floor raycast plane covering ALL 3 rooms (Pantry + MKT + Studio) for Click-to-Move!
+  const pantryW = 16;
   const floorPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(totalW, floorD),
+    new THREE.PlaneGeometry(totalW + pantryW, floorD),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   floorPlane.rotation.x = -Math.PI / 2;
-  floorPlane.position.set(studioW / 2, 0.05, 0); // center X = +8
+  floorPlane.position.set((studioW - pantryW) / 2, 0.05, 0); // center X = 0
   world.add(floorPlane);
 
   // Phòng MKT Baseplate (Pastel Blue LEGO slab)
@@ -514,8 +515,8 @@ export function buildIplOfficeWorld(scene) {
 
   // Outer Trim around entire dual-room complex
   const rimMat = new THREE.MeshStandardMaterial({ color: "#64748b", roughness: 0.45 });
-  const rimFront = new THREE.Mesh(new THREE.BoxGeometry(totalW + 0.4, 0.46, 0.28), rimMat);
-  rimFront.position.set(studioW / 2, -0.22, floorD / 2 + 0.08);
+  const rimFront = new THREE.Mesh(new THREE.BoxGeometry(totalW + pantryW + 0.4, 0.46, 0.28), rimMat);
+  rimFront.position.set((studioW - pantryW) / 2, -0.22, floorD / 2 + 0.08);
   const rimRight = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.46, floorD + 0.4), new THREE.MeshStandardMaterial({ color: "#ea580c", roughness: 0.35 }));
   rimRight.position.set(floorW / 2 + studioW + 0.08, -0.22, 0);
   world.add(rimFront, rimRight);
@@ -599,11 +600,52 @@ export function buildIplOfficeWorld(scene) {
   backWall.receiveShadow = true;
   world.add(backWall);
 
-  // Left wall MKT (-X)
-  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.4, floorD), wallMat);
-  leftWall.position.set(-floorW / 2 + 0.23, 2.7, 0);
-  leftWall.receiveShadow = true;
-  world.add(leftWall);
+  // Left wall MKT (-X) — trổ cửa sang phòng Pantry tại Z: 5.2 → 9.2 (vị trí cũ của kệ thành tích)
+  const doorZ1 = 5.2;
+  const doorZ2 = 9.2;
+  const doorH = 3.9;
+  const lwX = -floorW / 2 + 0.23;
+  const leftWallA = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.4, doorZ1 + floorD / 2), wallMat);
+  leftWallA.position.set(lwX, 2.7, (-floorD / 2 + doorZ1) / 2);
+  const leftWallB = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.4, floorD / 2 - doorZ2), wallMat);
+  leftWallB.position.set(lwX, 2.7, (doorZ2 + floorD / 2) / 2);
+  const leftWallLintel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 5.4 - doorH, doorZ2 - doorZ1), wallMat);
+  leftWallLintel.position.set(lwX, doorH + (5.4 - doorH) / 2, (doorZ1 + doorZ2) / 2);
+  [leftWallA, leftWallB, leftWallLintel].forEach((w) => { w.receiveShadow = true; w.castShadow = true; world.add(w); });
+
+  // Khung cửa Pantry (viền xanh mint) + biển tên phía phòng MKT
+  const doorTrimMat = new THREE.MeshStandardMaterial({ color: "#14b8a6", roughness: 0.3 });
+  [doorZ1, doorZ2].forEach((zz) => {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.62, doorH, 0.18), doorTrimMat);
+    post.position.set(lwX, doorH / 2, zz);
+    world.add(post);
+  });
+  const doorTop = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.2, doorZ2 - doorZ1 + 0.18), doorTrimMat);
+  doorTop.position.set(lwX, doorH, (doorZ1 + doorZ2) / 2);
+  world.add(doorTop);
+  const pantrySignTex = makeCanvasTex(512, 128, (ctx, w, h) => {
+    ctx.fillStyle = "#0f766e";
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = "#fef3c7";
+    ctx.fillRect(8, 8, w - 16, h - 16);
+    ctx.fillStyle = "#0f766e";
+    ctx.font = "900 62px 'Be Vietnam Pro', Arial, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("PANTRY  🧋", w / 2, h / 2 + 4);
+  });
+  const pantrySign = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.8),
+    new THREE.MeshStandardMaterial({ map: pantrySignTex, roughness: 0.3 })
+  );
+  pantrySign.rotation.y = Math.PI / 2;
+  pantrySign.position.set(lwX + 0.25, doorH + 0.75, (doorZ1 + doorZ2) / 2);
+  world.add(pantrySign);
+  // Thảm chùi chân trước cửa
+  const doorMat = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.05, 3.4), new THREE.MeshStandardMaterial({ color: "#0f766e", roughness: 0.8 }));
+  doorMat.position.set(-16.6, 0.06, (doorZ1 + doorZ2) / 2);
+  doorMat.receiveShadow = true;
+  world.add(doorMat);
 
   // Official IPL Ocean-Blue LEGO cornice along MKT walls
   const blueTopL = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.42, 16.5), iplBlueMat);
@@ -851,7 +893,7 @@ export function buildIplOfficeWorld(scene) {
 
   // 5. Left Trophy & Brand Shelf (spacious front-left corner)
   const shelfGroup = new THREE.Group();
-  shelfGroup.position.set(-16.4, 0, 8.2);
+  shelfGroup.position.set(-16.4, 0, 11.3);
   const shelfBody = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.7, 2.8), frameMat);
   shelfBody.position.y = 1.35;
   shelfBody.castShadow = true;
@@ -1075,13 +1117,13 @@ export function buildIplOfficeWorld(scene) {
   POIS_3D.forEach((poi) => {
     const pin = document.createElement("button");
     pin.type = "button";
-    pin.className = "poi-3d-pin" + (poi.id === "chotech" ? " poi-chotech" : "");
+    pin.className = "poi-3d-pin" + (poi.id === "chotech" ? " poi-chotech" : "") + (poi.pantry ? " poi-pantry" : "") + (poi.id === "milktea" ? " poi-milktea" : "");
     pin.dataset.poiId = poi.id;
     pin.innerHTML = `<span>${poi.icon}</span><span>${poi.label}</span>`;
     const obj = new CSS2DObject(pin);
     obj.position.set(
       poi.x,
-      poi.id === "wiki" ? 5.15 : poi.id === "chotech" ? 4.35 : poi.id === "trophies" ? 3.55 : 2.65,
+      poi.pinY ?? (poi.id === "wiki" ? 5.15 : poi.id === "chotech" ? 4.35 : poi.id === "trophies" ? 3.55 : 2.65),
       poi.z
     );
     world.add(obj);

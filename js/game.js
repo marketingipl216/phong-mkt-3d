@@ -12,6 +12,8 @@ import {
 import { buildIplOfficeWorld } from "./world3d.js";
 import { createLegoMinifigure } from "./minifigure3d.js";
 import { MultiplayerEngine } from "./multiplayer.js";
+import { buildPantryRoom } from "./pantry3d.js";
+import { createLifeSim, applyActionAnim, POI_ACTIONS, ACTIVITIES, SOCIALS, MILKTEA_FLAVORS } from "./lifesim.js";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -93,7 +95,7 @@ function buildWalkPath(sx, sz, tx, tz) {
 
   let found = false;
   let guard = 0;
-  while (open.size > 0 && guard++ < 3600) {
+  while (open.size > 0 && guard++ < 9000) {
     let bestK = null;
     let bestNode = null;
     for (const [k, node] of open) {
@@ -304,8 +306,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color("#cce5f8");
 
 const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 240);
-const DEFAULT_CAM_POS = new THREE.Vector3(24.0, 26.5, 34.5);
-const DEFAULT_CAM_TARGET = new THREE.Vector3(6.5, 0.8, 0.2);
+const DEFAULT_CAM_POS = new THREE.Vector3(9.0, 35.0, 45.0);
+const DEFAULT_CAM_TARGET = new THREE.Vector3(-5.0, 0.8, 0.5);
+const PANTRY_CAM_POS = new THREE.Vector3(-12.5, 14.5, 15.5);
+const PANTRY_CAM_TARGET = new THREE.Vector3(-26.0, 1.2, -3.0);
 const STUDIO_CAM_POS = new THREE.Vector3(31.5, 11.5, 11.5);
 const STUDIO_CAM_TARGET = new THREE.Vector3(26.0, 1.5, -3.5);
 camera.position.copy(DEFAULT_CAM_POS);
@@ -331,7 +335,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.target.copy(DEFAULT_CAM_TARGET);
 controls.minDistance = 8;
-controls.maxDistance = 76;
+controls.maxDistance = 92;
 controls.maxPolarAngle = Math.PI / 2.15;
 controls.minPolarAngle = 0.25;
 
@@ -346,7 +350,7 @@ dirLight.shadow.mapSize.width = 2048;
 dirLight.shadow.mapSize.height = 2048;
 dirLight.shadow.camera.near = 2;
 dirLight.shadow.camera.far = 110;
-const d = 38;
+const d = 46;
 dirLight.shadow.camera.left = -d;
 dirLight.shadow.camera.right = d;
 dirLight.shadow.camera.top = d;
@@ -358,8 +362,9 @@ const fillLight = new THREE.DirectionalLight("#bae6fd", 0.45);
 fillLight.position.set(-10, 10, -8);
 scene.add(fillLight);
 
-// Build 3D IPL Office World
+// Build 3D IPL Office World (+ phòng Pantry bên trái)
 const worldParts = buildIplOfficeWorld(scene);
+const pantryParts = buildPantryRoom(worldParts.world);
 
 // Spawn 8 Articulated 3D LEGO Minifigures
 state.members.forEach((member, idx) => {
@@ -390,6 +395,30 @@ state.members.forEach((member, idx) => {
   };
 });
 
+// --- Life-sim: nhu cầu, tâm trạng, hàng đợi hành động, quan hệ ---
+const lifesim = createLifeSim({
+  actors: state.actors,
+  members: () => state.members,
+  getMember: (id) => getMember(id),
+  controlledId: () => state.controlledId,
+  isRemote: (id) => mp.isRemoteControlled(id),
+  buildWalkPath,
+  moveActorToward: (actor, dx, dz, speed, dt) => moveActorToward(actor, dx, dz, speed, dt),
+  collides: (x, z, pad) => collidesWithObstacle(x, z, pad),
+  say: (id, text, dur) => showSpeech3D(id, text, dur),
+  ticker: (text) => updateTicker(text),
+  publishPose: (force) => {
+    const a = state.actors[state.controlledId];
+    if (a) mp.publishPose({ x: a.x, z: a.z, rotY: a.rotY, seated: a.seated, moving: a.moving }, force);
+  },
+  publishChat: (id, text) => mp.publishEvent({ type: "chat", memberId: id, text }),
+  pantry: pantryParts,
+  onHeldChange: (id) => {
+    if (id === state.controlledId) updateHeldItemHud();
+  },
+  hudParent: document.getElementById("workspaceMain")
+});
+
 // Wire POI pin clicks -> open Contextual Person-to-Object Interaction Panel!
 worldParts.poiMarkers.forEach(({ poi, element }) => {
   element.addEventListener("click", (e) => {
@@ -405,6 +434,10 @@ const mp = new MultiplayerEngine({
     if (!a) return null;
     return { x: a.x, z: a.z, rotY: a.rotY, seated: a.seated, moving: a.moving };
   },
+  getMyExtras: () => {
+    const a = state.actors[state.controlledId];
+    return a ? { anim: a.anim || "", held: a.heldItem || "" } : {};
+  },
   onConnectionChange: (info) => {
     el.cloudStatusLabel.textContent = info.label;
     el.cloudDot.className = "cloud-dot " + (info.mode === "cloud" ? (info.connected ? "online" : "error") : "local");
@@ -414,7 +447,7 @@ const mp = new MultiplayerEngine({
     Object.entries(presenceMap).forEach(([memberId, p]) => {
       const actor = state.actors[memberId];
       if (!actor || memberId === state.controlledId) return;
-      actor.remoteTarget = { x: p.x, z: p.z, rotY: p.rotY, seated: p.seated, moving: p.moving };
+      actor.remoteTarget = { x: p.x, z: p.z, rotY: p.rotY, seated: p.seated, moving: p.moving, anim: p.anim || "", held: p.held || "" };
       actor.aiTarget = null;
     });
     refreshRemoteBadges();
@@ -537,20 +570,17 @@ function setControlledCharacter(memberId) {
 }
 
 function setHoldingCoffee(memberId, holding) {
-  const actor = state.actors[memberId];
-  if (!actor) return;
-  actor.holdingCoffee = holding;
-  actor.fig.heldCoffee.visible = holding;
-  if (memberId === state.controlledId) {
-    updateHeldItemHud();
-  }
+  lifesim.setHeld(memberId, holding ? "coffee" : null);
 }
 
 function updateHeldItemHud() {
   const player = state.actors[state.controlledId];
-  const hasCoffee = Boolean(player && player.holdingCoffee);
-  el.heldItemPill.classList.toggle("visible", hasCoffee);
-  el.heldItemPill.setAttribute("aria-hidden", String(!hasCoffee));
+  const hasItem = Boolean(player && player.heldItem);
+  el.heldItemPill.classList.toggle("visible", hasItem);
+  el.heldItemPill.setAttribute("aria-hidden", String(!hasItem));
+  const lbl = document.getElementById("heldItemLabel");
+  if (lbl && hasItem) lbl.textContent = lifesim.heldLabel(state.controlledId);
+  if (hasItem) el.btnSipCoffee.textContent = ["lunchbox", "noodle", "fruit", "snack"].includes(player.heldItem) ? "Ăn" : "Uống";
 }
 
 function setCameraMode(mode) {
@@ -624,7 +654,49 @@ function openInteractionPanel(target) {
     const other = getMember(target.id);
     if (!other) return;
     el.interactionBadge.textContent = "🤝 Người ↔ Người";
-    el.interactionTargetName.textContent = `${other.name} (${other.role})`;
+    const rv = lifesim.getRel(me.id, other.id);
+    const lv = lifesim.relLevel(rv);
+    const om = lifesim.mood(other.id);
+    el.interactionTargetName.textContent = `${other.name} (${other.role}) • ${om.emoji} ${om.label} • ${lv.icon} ${lv.label} ${Math.round(rv)}`;
+
+    Object.entries(SOCIALS).forEach(([kind, def]) => {
+      if (kind === "highfive") return;
+      addBtn(def.label, () => {
+        lifesim.cancel(me.id);
+        lifesim.queueSocial(me.id, other.id, kind);
+        closeInteractionPanel();
+      });
+    });
+
+    addBtn("🧋 Rủ đi uống trà sữa", () => {
+      lifesim.cancel(me.id);
+      const f1 = MILKTEA_FLAVORS[Math.floor(Math.random() * MILKTEA_FLAVORS.length)];
+      const f2 = MILKTEA_FLAVORS[Math.floor(Math.random() * MILKTEA_FLAVORS.length)];
+      showSpeech3D(me.id, `🧋 ${other.name} ơi, đi trà sữa không?`, 3000);
+      lifesim.queue(me.id, `milktea_${f1.id}`);
+      if (!mp.isRemoteControlled(other.id)) {
+        setTimeout(() => showSpeech3D(other.id, "Đi luôn! Mình bao lần sau 😆", 3000), 600);
+        lifesim.cancel(other.id);
+        lifesim.queue(other.id, `milktea_${f2.id}`);
+        lifesim.queue(other.id, "work_desk");
+      }
+      updateTicker(`🧋 ${me.name} rủ ${other.name} qua Pantry uống trà sữa!`);
+      closeInteractionPanel();
+    });
+
+    addBtn("🍱 Rủ ăn trưa cùng", () => {
+      lifesim.cancel(me.id);
+      showSpeech3D(me.id, `🍱 ${other.name} ơi, ăn trưa chung nha!`, 3000);
+      lifesim.queue(me.id, "fridge_lunch");
+      if (!mp.isRemoteControlled(other.id)) {
+        setTimeout(() => showSpeech3D(other.id, "Ok, mình nấu mì rồi ra bàn nha 🍜", 3000), 600);
+        lifesim.cancel(other.id);
+        lifesim.queue(other.id, "hob_noodle");
+        lifesim.queue(other.id, "work_desk");
+      }
+      updateTicker(`🍱 ${me.name} rủ ${other.name} ăn trưa ở Pantry`);
+      closeInteractionPanel();
+    });
 
     addBtn("👋 Chào hỏi", () => {
       faceEachOther(me.id, other.id);
@@ -637,11 +709,9 @@ function openInteractionPanel(target) {
       closeInteractionPanel();
     });
 
-    addBtn("🤝 Đập tay cổ vũ", () => {
-      faceEachOther(me.id, other.id);
-      myActor.waveTimer = 1.4;
-      triggerReaction3D(other.id, "👏", `${me.name} đập tay cùng`, true);
-      showSpeech3D(me.id, `🔥 Cố lên ${other.name} ơi!`, 3000);
+    addBtn("🙌 Đập tay cổ vũ", () => {
+      lifesim.cancel(me.id);
+      lifesim.queueSocial(me.id, other.id, "highfive");
       closeInteractionPanel();
     });
 
@@ -668,6 +738,11 @@ function openInteractionPanel(target) {
     el.interactionBadge.textContent = "🪑 Người ↔ Vật dụng";
     el.interactionTargetName.textContent = target.label;
 
+    addBtn("💻 Làm việc tập trung", () => {
+      lifesim.cancel(me.id);
+      lifesim.queue(me.id, "work_desk");
+      closeInteractionPanel();
+    });
     if (myActor.seated) {
       addBtn("🚶 Đứng dậy đi dạo", () => {
         myActor.seated = false;
@@ -693,14 +768,33 @@ function openInteractionPanel(target) {
     el.interactionBadge.textContent = "✨ Người ↔ Vật dụng";
     el.interactionTargetName.textContent = poi ? poi.label : target.label;
 
-    if (target.id === "coffee") {
-      addBtn("☕ Pha cà phê cầm tay", () => {
-        setHoldingCoffee(me.id, true);
-        myActor.waveTimer = 0.9;
-        showSpeech3D(me.id, "☕ Thơm quá! Có ly cà phê cầm tay rồi!", 3200);
-        updateTicker(`☕ ${me.name} vừa pha một ly cà phê tại Quầy Cà Phê IPL!`);
+    // Hành động life-sim của đồ vật: nhân vật tự đi tới, làm, thanh nhu cầu tăng dần
+    (POI_ACTIONS[target.id] || []).forEach((actId) => {
+      const def = ACTIVITIES[actId];
+      const fx = Object.entries(def.effects || {}).filter(([, v]) => v > 0).map(([k]) => ({ energy: "⚡", hunger: "🍜", thirst: "💧", social: "💬", fun: "🎈" }[k])).join("");
+      addBtn(`${def.icon} ${def.label}${fx ? ` ${fx}` : ""}`, () => {
+        lifesim.queue(me.id, actId);
         closeInteractionPanel();
       });
+    });
+    if (poi && poi.pantry && target.id === "milktea") {
+      addBtn("🎉 Mời cả phòng trà sữa", () => {
+        showSpeech3D(me.id, "🧋 Trà sữa cho cả team, qua Pantry nào!", 3600, true);
+        state.members.forEach((m, i) => {
+          if (mp.isRemoteControlled(m.id)) return;
+          const f = MILKTEA_FLAVORS[i % MILKTEA_FLAVORS.length];
+          if (m.id !== me.id) lifesim.cancel(m.id);
+          lifesim.queue(m.id, `milktea_${f.id}`);
+          if (m.id !== me.id) lifesim.queue(m.id, "work_desk");
+        });
+        updateTicker(`🧋 ${me.name} vừa bao trà sữa cả phòng MKT!`);
+        closeInteractionPanel();
+      });
+    }
+
+    if (poi && poi.pantry) {
+      // đồ vật trong Pantry chỉ dùng các hành động life-sim ở trên
+    } else if (target.id === "coffee") {
       addBtn("🎉 Pha mời cả phòng", () => {
         state.members.forEach((m, i) => {
           setTimeout(() => {
@@ -811,6 +905,7 @@ function triggerStandup(broadcast = true) {
   state.members.forEach((m, idx) => {
     const actor = state.actors[m.id];
     if (m.id !== state.controlledId && !mp.isRemoteControlled(m.id)) {
+      lifesim.cancel(m.id);
       actor.seated = false;
       actor.aiTarget = { x: m.standupPos.x, z: m.standupPos.z, rotY: m.standupPos.rotY, isStandup: true };
     }
@@ -959,6 +1054,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
       const tz = Math.max(ROOM_BOUNDS.minZ, Math.min(ROOM_BOUNDS.maxZ, pt.z));
       if (!collidesWithObstacle(tx, tz, 0.26)) {
         const player = state.actors[state.controlledId];
+        if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
         state.clickTarget = buildWalkPath(player.x, player.z, tx, tz);
         worldParts.targetMarker.position.set(tx, 0, tz);
         worldParts.targetMarker.visible = true;
@@ -987,6 +1083,7 @@ window.addEventListener("keydown", (e) => {
     state.keys.add(k);
     state.clickTarget = null;
     worldParts.targetMarker.visible = false;
+    if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
   } else if (k === "v") {
     e.preventDefault();
     setCameraMode(state.cameraMode === "fpv" ? "orbit" : "fpv");
@@ -1087,6 +1184,8 @@ function renderDrawer() {
     });
     el.taskList.appendChild(li);
   });
+
+  lifesim.renderDrawerCard(document.getElementById("drawerLifeCard"), member.id);
 
   el.drawerMetrics.innerHTML = member.metrics
     .map((mt) => `<div class="metric-box"><div class="metric-value">${escapeHtml(mt.value)}</div><div class="metric-label">${escapeHtml(mt.label)}</div></div>`)
@@ -1377,15 +1476,35 @@ function bindUiEvents() {
   // Held Coffee Actions
   el.btnSipCoffee.addEventListener("click", () => {
     const me = getMember(state.controlledId);
-    state.actors[state.controlledId].waveTimer = 1.0;
-    showSpeech3D(me.id, "☕ Ngon tuyệt! Tỉnh táo làm việc tiếp!", 3000);
-    updateTicker(`☕ ${me.name} vừa nhâm nhi cà phê tiếp thêm năng lượng!`);
+    const held = lifesim.getHeld(me.id);
+    const lines = {
+      coffee: "☕ Ngon tuyệt! Tỉnh táo làm việc tiếp!",
+      milktea: "🧋 Trân châu dẻo quá trời!",
+      water: "🥛 Mát ghê!",
+      tea: "🫖 Trà thơm quá!",
+      lunchbox: "🍱 Cơm nhà vẫn ngon nhất!",
+      noodle: "🍜 Mì nóng hổi!",
+      fruit: "🍎 Giòn ngọt!",
+      snack: "🍪 Ăn vặt chút cho vui!"
+    };
+    lifesim.queue(me.id, "sip");
+    showSpeech3D(me.id, lines[held] || "😋 Ngon!", 2600);
   });
 
   el.btnDropCoffee.addEventListener("click", () => {
-    setHoldingCoffee(state.controlledId, false);
-    showSpeech3D(state.controlledId, "Đã đặt ly cà phê xuống!", 2000);
+    lifesim.setHeld(state.controlledId, null);
+    showSpeech3D(state.controlledId, "Đã đặt xuống!", 2000);
   });
+
+  const btnCamPantry = document.getElementById("btnCamPantry");
+  if (btnCamPantry) {
+    btnCamPantry.addEventListener("click", () => {
+      setCameraMode("orbit");
+      camera.position.copy(PANTRY_CAM_POS);
+      controls.target.copy(PANTRY_CAM_TARGET);
+      updateTicker("🧋 Đang xem phòng Pantry — bếp, bàn ăn, sofa và quầy trà sữa IPL!");
+    });
+  }
 
   // Contextual Interaction Panel Events
   el.btnCloseInteraction.addEventListener("click", closeInteractionPanel);
@@ -1414,6 +1533,7 @@ function bindUiEvents() {
     const m = getMember(state.controlledId);
     const a = state.actors[state.controlledId];
     if (!m || !a) return;
+    lifesim.cancel(m.id);
     a.x = m.seat.x;
     a.z = m.seat.z;
     a.rotY = m.seat.rotY;
@@ -1512,6 +1632,7 @@ window.addEventListener("resize", handleResize);
 
 // --- Main 60fps Game Loop ---
 const clock = new THREE.Clock();
+let drawerRefreshTimer = 0;
 const camForward = new THREE.Vector3();
 const camRight = new THREE.Vector3();
 
@@ -1639,6 +1760,15 @@ function animate() {
     }
   }
 
+  // 3b. Pantry appliance animations + Life-sim (nhu cầu, hàng đợi hành động, tự chủ)
+  pantryParts.update(dt, elapsed);
+  lifesim.update(dt, elapsed);
+  drawerRefreshTimer -= dt;
+  if (state.inspectedId && drawerRefreshTimer <= 0) {
+    drawerRefreshTimer = 1.0;
+    lifesim.renderDrawerCard(document.getElementById("drawerLifeCard"), state.inspectedId);
+  }
+
   // 4. Update All 8 Actors (Remote Sync Interpolation, AI Wandering, Articulated 3D Animation)
   state.members.forEach((m) => {
     const actor = state.actors[m.id];
@@ -1651,6 +1781,10 @@ function animate() {
       actor.rotY = angleLerp(actor.rotY, rt.rotY, Math.min(1, dt * 10));
       actor.seated = rt.seated;
       actor.moving = rt.moving || Math.hypot(rt.x - actor.x, rt.z - actor.z) > 0.08;
+      actor.anim = rt.anim || null;
+      if ((rt.held || "") !== (actor.heldItem || "")) lifesim.setHeld(m.id, rt.held || null);
+    } else if (m.id !== state.controlledId && lifesim.isBusy(m.id)) {
+      // Life-sim đang điều khiển nhân vật này (đi tới đồ vật / đang làm / đang trò chuyện)
     } else if (m.id !== state.controlledId) {
       // Autonomous AI Behavior with smart corridor waypoints
       actor.moving = false;
@@ -1689,8 +1823,10 @@ function animate() {
       } else if (state.aiEnabled && !state.standupActive) {
         actor.aiPause -= dt;
         if (actor.aiPause <= 0) {
-          // 55% chance pop an ambient work bubble; 45% chance take a short stroll along the navy walkway!
-          if (Math.random() < 0.55) {
+          // Ưu tiên nhu cầu life-sim (khát → cây nước/trà sữa, đói → tủ lạnh/lò vi sóng, buồn → rủ đồng nghiệp nói chuyện...)
+          if (lifesim.autonomyPick(m.id)) {
+            actor.aiPause = 5 + Math.random() * 6;
+          } else if (Math.random() < 0.55) {
             const msg = m.liveBubbles[Math.floor(Math.random() * m.liveBubbles.length)];
             showSpeech3D(m.id, msg, 3600);
             actor.aiPause = 7 + Math.random() * 7;
@@ -1756,10 +1892,12 @@ function animate() {
       rightArmPivot.rotation.x *= 0.85;
       rightArmPivot.rotation.z = 0;
     }
-    // Hold coffee mug steadily forward when holding coffee
-    if (actor.holdingCoffee && actor.waveTimer <= 0) {
+    // Hold item steadily forward when holding coffee / trà sữa / hộp cơm...
+    if (actor.holdingCoffee && actor.waveTimer <= 0 && !actor.anim) {
       rightArmPivot.rotation.x = -1.15;
     }
+    // Hoạt ảnh hành động life-sim (uống, ăn, nấu, nghỉ, trò chuyện, nhảy...)
+    applyActionAnim(actor, elapsed);
   });
 
   // 5. Camera Modes: Follow OR First-Person View (FPV) OR Orbit 360°

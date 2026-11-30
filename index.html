@@ -84,8 +84,9 @@
         <button class="cam-btn active" id="btnCamOrbit" title="Xoay camera tự do 360°">🌐 Xoay 360°</button>
         <button class="cam-btn" id="btnCamFollow" title="Camera bám theo nhân vật đang điều khiển">🎯 Bám theo</button>
         <button class="cam-btn cam-fpv" id="btnCamFpv" title="Góc nhìn thứ nhất từ mắt nhân vật (Phím V)">👁️ Góc nhìn 1</button>
-        <button class="cam-btn" id="btnCamReset" title="Xem toàn cảnh cả 2 phòng">🏠 Toàn cảnh</button>
+        <button class="cam-btn" id="btnCamReset" title="Xem toàn cảnh cả 3 phòng">🏠 Toàn cảnh</button>
         <button class="cam-btn cam-chotech" id="btnCamStudio" title="Di chuyển góc nhìn tới phòng Chợ Tech Studio Livestream">🎙️ Chợ Tech</button>
+        <button class="cam-btn cam-pantry" id="btnCamPantry" title="Di chuyển góc nhìn tới phòng Pantry (bếp + quầy trà sữa)">🧋 Pantry</button>
         <button class="cam-btn" id="btnReturnSeat" title="Đưa nhân vật về ngồi tại bàn làm việc">🪑 Về bàn ngồi</button>
         <div class="cam-zoom-row">
           <button class="cam-btn cam-mini" id="btnZoomIn" title="Phóng to">＋</button>
@@ -102,7 +103,7 @@
 
       <!-- Held Item Pill (e.g., Holding Coffee Mug!) -->
       <div class="held-item-pill" id="heldItemPill" aria-hidden="true">
-        <span>☕ Đang cầm cà phê</span>
+        <span id="heldItemLabel">☕ Đang cầm cà phê</span>
         <button type="button" id="btnSipCoffee">Uống</button>
         <button type="button" id="btnDropCoffee">Đặt xuống</button>
       </div>
@@ -130,7 +131,7 @@
       <!-- Bottom Game HUD Dock: Controls Hint + Chat Bar + Live Ticker -->
       <div class="bottom-game-dock" id="bottomGameDock">
         <div class="controls-hint">
-          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <strong>Click sàn</strong> để đi • <strong>Kéo chuột</strong> xoay 3D
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> hoặc <strong>Click sàn</strong> để đi • <strong>Click đồ vật / người</strong> để tương tác
         </div>
 
         <form class="chat-form" id="chatForm">
@@ -172,6 +173,8 @@
           <div class="drawer-quick-control">
             <button type="button" class="control-takeover-btn" id="btnControlMember">🎮 Điều khiển nhân vật này</button>
           </div>
+
+          <div class="panel-card life-card" id="drawerLifeCard"></div>
 
           <div class="panel-card">
             <div class="card-label">Trạng thái hiện tại</div>
