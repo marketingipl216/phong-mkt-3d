@@ -2,7 +2,8 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#142645" />
   <title>Phòng MKT 3D Virtual — IPL LEGO Cloud Game</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -80,18 +81,28 @@
       </div>
 
       <!-- Top-Right 3D Camera Controls HUD -->
-      <div class="hud-camera-controls">
-        <button class="cam-btn active" id="btnCamOrbit" title="Xoay camera tự do 360°">🌐 Xoay 360°</button>
-        <button class="cam-btn" id="btnCamFollow" title="Camera bám theo nhân vật đang điều khiển">🎯 Bám theo</button>
-        <button class="cam-btn cam-fpv" id="btnCamFpv" title="Góc nhìn thứ nhất từ mắt nhân vật (Phím V)">👁️ Góc nhìn 1</button>
-        <button class="cam-btn" id="btnCamReset" title="Xem toàn cảnh cả 3 phòng">🏠 Toàn cảnh</button>
-        <button class="cam-btn cam-chotech" id="btnCamStudio" title="Di chuyển góc nhìn tới phòng Chợ Tech Studio Livestream">🎙️ Chợ Tech</button>
-        <button class="cam-btn cam-pantry" id="btnCamPantry" title="Di chuyển góc nhìn tới phòng Pantry (bếp + quầy trà sữa)">🧋 Pantry</button>
-        <button class="cam-btn cam-party" id="btnCamParty" title="Di chuyển góc nhìn tới Party Room (bàn tiệc, bia, bida, karaoke)">🍻 Party</button>
-        <button class="cam-btn" id="btnReturnSeat" title="Đưa nhân vật về ngồi tại bàn làm việc">🪑 Về bàn ngồi</button>
-        <div class="cam-zoom-row">
-          <button class="cam-btn cam-mini" id="btnZoomIn" title="Phóng to">＋</button>
-          <button class="cam-btn cam-mini" id="btnZoomOut" title="Thu nhỏ">－</button>
+      <div class="hud-camera-controls" id="camHud">
+        <button type="button" class="cam-btn cam-menu-toggle" id="btnCamMenu" aria-expanded="false" title="Mở bảng camera &amp; chọn phòng"><span class="ci">🎥</span><span class="cl">Camera</span></button>
+        <div class="cam-group" id="camGroup">
+          <div class="cam-section-title">Chế độ camera</div>
+          <button class="cam-btn active" id="btnCamOrbit" title="Xoay camera tự do 360° (kéo chuột trái)"><span class="ci">🌐</span><span class="cl">Xoay 360°</span></button>
+          <button class="cam-btn" id="btnCamFollow" title="Camera bám theo nhân vật, vẫn xoay/zoom được"><span class="ci">🎯</span><span class="cl">Bám theo</span></button>
+          <button class="cam-btn cam-fpv" id="btnCamFpv" title="Góc nhìn thứ nhất từ mắt nhân vật (Phím V)"><span class="ci">👁️</span><span class="cl">Góc nhìn 1</span></button>
+          <div class="cam-section-title">Bay tới phòng</div>
+          <button class="cam-btn cam-room" id="btnCamOverview" data-room="overview" title="Xem toàn bộ 4 phòng (phím 0)"><span class="ci">🗺️</span><span class="cl">Toàn bộ</span><kbd>0</kbd></button>
+          <button class="cam-btn cam-room cam-pantry" id="btnCamPantry" data-room="pantry" title="Bay tới phòng Pantry (phím 1)"><span class="ci">🧋</span><span class="cl">Pantry</span><kbd>1</kbd></button>
+          <button class="cam-btn cam-room" id="btnCamReset" data-room="main" title="Bay tới phòng MKT chính (phím 2)"><span class="ci">🏢</span><span class="cl">Phòng MKT</span><kbd>2</kbd></button>
+          <button class="cam-btn cam-room cam-chotech" id="btnCamStudio" data-room="chotech" title="Bay tới Chợ Tech Studio Livestream (phím 3)"><span class="ci">🎙️</span><span class="cl">Chợ Tech</span><kbd>3</kbd></button>
+          <button class="cam-btn cam-room cam-party" id="btnCamParty" data-room="party" title="Bay tới Party Room (phím 4)"><span class="ci">🍻</span><span class="cl">Party</span><kbd>4</kbd></button>
+          <div class="cam-section-title cam-hide-mobile">Khác</div>
+          <button class="cam-btn" id="btnReturnSeat" title="Đưa nhân vật về ngồi tại bàn làm việc"><span class="ci">🪑</span><span class="cl">Về bàn ngồi</span></button>
+          <div class="cam-zoom-row">
+            <button class="cam-btn cam-mini" id="btnZoomIn" title="Phóng to">＋</button>
+            <button class="cam-btn cam-mini" id="btnZoomOut" title="Thu nhỏ">－</button>
+          </div>
+          <div class="cam-help" id="camHelp">
+            <b>Kéo trái</b>: xoay<br /><b>Kéo phải / Shift+kéo</b>: dời phòng<br /><b>Lăn chuột</b>: zoom vào con trỏ<br /><b>Shift+WASD</b>: lướt • <b>0–4</b>: chọn phòng
+          </div>
         </div>
       </div>
 
@@ -128,6 +139,11 @@
         <kbd>E</kbd>
         <span id="proximityText">Trao đổi</span>
       </button>
+
+      <!-- Mobile virtual joystick (chỉ hiện trên màn hình cảm ứng) -->
+      <div class="touch-joystick" id="touchJoystick" aria-hidden="true">
+        <div class="joy-knob" id="joyKnob"></div>
+      </div>
 
       <!-- Bottom Game HUD Dock: Controls Hint + Chat Bar + Live Ticker -->
       <div class="bottom-game-dock" id="bottomGameDock">
