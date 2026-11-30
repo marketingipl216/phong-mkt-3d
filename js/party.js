@@ -150,7 +150,7 @@ export function createParty(ctx) {
   const guestIds = [];
   const reserved = {}; // "key:index" -> agentId
   let events = []; // nhóm sự kiện (123 dô / đồng khởi / mời beer)
-  let toastTimer = 40;
+  let toastTimer = 50;
 
   const insideParty = (x, z) => x >= PARTY_BOUNDS.minX && x <= PARTY_BOUNDS.maxX && z >= PARTY_BOUNDS.minZ && z <= PARTY_BOUNDS.maxZ;
   const guestBlocked = (x, z, pad = 0.28) => !insideParty(x, z) || ctx.collides(x, z, pad);
@@ -639,6 +639,8 @@ export function createParty(ctx) {
     const g = agents[guestId];
     if (!me || !g) return;
     ctx.beforePlayerTask?.();
+    if (kind === "all_table") return gatherAll(me.id, me.id, "all");
+    if (kind === "toast" || kind === "dongkhoi") return gatherAll(me.id, me.id, kind);
     if (kind === "pool") {
       startPoolMatch(me.id, guestId, 20);
       ctx.say(guestId, "🎱 Ok, ra bàn bida liền!", 2400);
@@ -674,7 +676,7 @@ export function createParty(ctx) {
 
   // Hành động tại đồ vật trong Party Room
   const POI_MENU = {
-    party_table: [["sit", "🍽️ Ngồi vào bàn nhậu cùng"], ["toast_table", "🍻 Hô \"1-2-3 DÔ\" cả bàn"], ["dongkhoi_table", "🍺 Đồng khởi cả bàn"]],
+    party_table: [["all_table", "🍻 Cả phòng vào bàn uống bia"], ["sit", "🍽️ Ngồi vào bàn nhậu cùng"], ["toast_table", "🍻 Hô \"1-2-3 DÔ\" cả bàn"], ["dongkhoi_table", "🍺 Đồng khởi cả bàn"]],
     beer_fridge: [["fridge", "🍺 Lấy chai beer mát lạnh"]],
     party_bar: [["bar_beer", "🍺 Rót beer tươi ở quầy"], ["bar_liquor", "🥃 Gọi ly rượu"]],
     party_kitchen: [["grill", "🍖 Nướng thịt cho cả bàn"]],
@@ -682,6 +684,53 @@ export function createParty(ctx) {
     karaoke: [["sing_solo", "🎤 Hát solo 1 bài"], ["sing_duet", "🎤 Rủ một người song ca"]],
     smoking: [["smoke", "🚬 Ra khu hút thuốc"]]
   };
+  // Kéo cả phòng về bàn tiệc rồi nâng ly.
+  // mode: "all" (vào bàn uống bia: 1-2-3 dô rồi đồng khởi giữa buổi) | "toast" | "dongkhoi"
+  function gatherAll(initiatorId, withPlayerId, mode = "all") {
+    const ids = [...guestIds];
+    if (withPlayerId && !ids.includes(withPlayerId)) ids.push(withPlayerId);
+    if (ids.some((id) => agents[id].task?.gather && agents[id].task.phase !== "do" && !withPlayerId)) return false; // đang tụ tập rồi
+    ids.forEach((id) => {
+      const a = agents[id];
+      a.inEvent = false;
+      endTask(a, true);
+    });
+    events = events.filter((ev) => !ev.parts.some((p) => ids.includes(p)));
+    Object.keys(reserved).forEach((k) => { if (k.startsWith("table:")) delete reserved[k]; });
+    const sync = { members: ids, arrived: new Set() };
+    const lead = initiatorId;
+    let toasted = 0;
+    const call = mode === "dongkhoi" ? "🍺 Về bàn hết đi anh em, đồng khởi nào!" : mode === "toast" ? "🍻 Về bàn nâng ly 1-2-3 dô nào!" : "🍻 Cả nhà ơi, vào bàn làm vài ly nào!";
+    ctx.say(lead, call, 3200);
+    ctx.ticker(`🍻 ${nameOf(lead)} gọi cả Party Room về bàn ${mode === "dongkhoi" ? "đồng khởi" : mode === "toast" ? "hô 1-2-3 dô" : "uống bia"}!`);
+    const dur = mode === "all" ? 45 : 22;
+    ids.forEach((id, i) => {
+      const r = reserve("table", id);
+      setTask(agents[id], {
+        label: "table", gather: true, spot: r.spot, sit: true, sync, dur, anim: "drink", held: "beer", waitAnim: "wait",
+        script: agents[id].guest ? [[rnd(9, 14), pick(TABLE_TALK)]] : null,
+        tick: (ag) => {
+          if (!ag.inEvent) {
+            const ph = Math.floor((ag.task.t + i) / 4) % 3;
+            ag.actor.anim = ph === 0 ? "eat" : ph === 1 ? "drink" : "talk";
+          }
+          if (id !== lead) return;
+          if (toasted === 0 && ag.task.t > 1.2) {
+            toasted = 1;
+            startGroupToast(lead, ids, mode === "dongkhoi");
+          } else if (mode === "all" && toasted === 1 && ag.task.t > 24) {
+            toasted = 2;
+            startGroupToast(pick(guestIds), ids, true);
+          }
+        },
+        onEnd: (ag, intr) => {
+          if (!ag.guest && !intr) ctx.boost?.(ag.id, { hunger: 30, social: 30, fun: 20, thirst: 15 });
+        }
+      });
+    });
+    return true;
+  }
+
   function playerPoi(action) {
     const me = playerAgent();
     if (!me) return;
@@ -694,11 +743,8 @@ export function createParty(ctx) {
     if (action === "pool_any") return playerInteract("pool", anyGuest());
     if (action === "sing_duet") return playerInteract("karaoke", anyGuest());
     if (action === "sing_solo") return startKaraoke(me.id, null, 16);
-    if (action === "toast_table" || action === "dongkhoi_table") {
-      const seated = guestIds.filter((id) => agents[id].task?.label === "table");
-      const target = seated[0] || anyGuest();
-      return playerInteract(action === "toast_table" ? "toast" : "dongkhoi", target);
-    }
+    if (action === "all_table") return gatherAll(me.id, me.id, "all");
+    if (action === "toast_table" || action === "dongkhoi_table") return gatherAll(me.id, me.id, action === "toast_table" ? "toast" : "dongkhoi");
     const map = {
       sit: () => {
         const r = reserve("table", me.id, "random");
@@ -776,8 +822,9 @@ export function createParty(ctx) {
     toastTimer -= dt;
     if (toastTimer <= 0) {
       toastTimer = rnd(45, 75);
-      const atTable = guestIds.filter((id) => agents[id].task?.label === "table" && agents[id].task.phase === "do" && !agents[id].inEvent);
-      if (atTable.length >= 3) startGroupToast(pick(atTable), atTable, Math.random() < 0.35);
+      // Một sếp hô → cả phòng (khách) về bàn nâng ly; không kéo người chơi đang bận việc khác
+      const busy = guestIds.some((id) => agents[id].task?.gather) || guestIds.some((id) => agents[id].task?.sync && !agents[id].task.gather && agents[id].task.label !== "table" && agents[id].task.sync.members.some((m) => !agents[m]?.guest));
+      if (!busy) gatherAll(pick(guestIds), null, Math.random() < 0.35 ? "dongkhoi" : "toast");
     }
     updateEvents(dt);
   }

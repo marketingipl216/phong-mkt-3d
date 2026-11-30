@@ -785,7 +785,8 @@ function openInteractionPanel(target) {
       ["toast", "🍻 Hô \"1-2-3 DÔ\""],
       ["dongkhoi", "🍺 Đồng khởi cùng uống bia"],
       ["pool", "🎱 Rủ đánh bida"],
-      ["karaoke", "🎤 Rủ hát karaoke"]
+      ["karaoke", "🎤 Rủ hát karaoke"],
+      ["all_table", "🍻 Mời cả phòng vào bàn uống bia"]
     ];
     G.forEach(([kind, label]) => addBtn(label, () => {
       party.playerInteract(kind, target.id);
