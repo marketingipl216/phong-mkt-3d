@@ -27,18 +27,12 @@
         <div class="brand-badge" title="IPL® — Information Power Link">
           <img src="./assets/logo-ipl.png" alt="IPL Logo" class="brand-logo-img" />
           <div class="brand-text">
-            <h1>Phòng MKT 3D</h1>
-            <p>Information Power Link • Chợ Tech</p>
+            <h1>IPL Group 3D</h1>
+            <p>6 tầng • IPL • iCare • iSolution • iRecovery</p>
           </div>
         </div>
 
-        <nav class="team-filters" id="teamFilters" aria-label="Lọc theo nhóm">
-          <button class="filter-pill active" data-team="all"><span class="pill-dot dot-all"></span> Tất cả <span class="pill-count">8</span></button>
-          <button class="filter-pill" data-team="leader"><span class="pill-dot dot-leader"></span> Leader</button>
-          <button class="filter-pill" data-team="seo"><span class="pill-dot dot-seo"></span> SEO</button>
-          <button class="filter-pill" data-team="media"><span class="pill-dot dot-media"></span> Media</button>
-          <button class="filter-pill" data-team="cskh"><span class="pill-dot dot-cskh"></span> CSKH</button>
-        </nav>
+        <nav class="team-filters" id="teamFilters" aria-label="Lọc theo phòng ban"></nav>
       </div>
 
       <div class="topbar-right">
@@ -69,7 +63,7 @@
         <!-- Three.js WebGL Canvas + CSS2D Layer injected here -->
         <div class="loading-overlay" id="loadingOverlay">
           <div class="loader-brick">IPL</div>
-          <p id="loadingMessage">Đang khởi tạo Phòng MKT 3D LEGO...</p>
+          <p id="loadingMessage">Đang dựng tòa nhà IPL 6 tầng...</p>
           <div id="loadingHelp" style="display:none;max-width:480px;text-align:center;font-size:13px;line-height:1.6;color:#142645;background:#ffffff;padding:14px 18px;border-radius:14px;box-shadow:0 12px 30px rgba(20,38,69,0.16);"></div>
         </div>
       </div>
@@ -77,7 +71,11 @@
       <!-- Top-Left Playable Character Switcher HUD -->
       <div class="hud-character-bar" id="characterBar" aria-label="Chọn nhân vật điều khiển">
         <div class="hud-bar-title">🎮 Đóng vai:</div>
-        <div class="hud-avatars" id="hudAvatars"></div>
+        <button type="button" class="picker-current" id="pickerCurrent" title="Đổi nhân vật / tìm người"></button>
+        <div class="picker-panel" id="pickerPanel">
+          <input type="search" class="picker-search" id="pickerSearch" placeholder="Tìm tên, chức vụ, phòng ban..." autocomplete="off" />
+          <div class="hud-avatars" id="hudAvatars"></div>
+        </div>
       </div>
 
       <!-- Top-Right 3D Camera Controls HUD -->
@@ -88,12 +86,10 @@
           <button class="cam-btn active" id="btnCamOrbit" title="Xoay camera tự do 360° (kéo chuột trái)"><span class="ci">🌐</span><span class="cl">Xoay 360°</span></button>
           <button class="cam-btn" id="btnCamFollow" title="Camera bám theo nhân vật, vẫn xoay/zoom được"><span class="ci">🎯</span><span class="cl">Bám theo</span></button>
           <button class="cam-btn cam-fpv" id="btnCamFpv" title="Góc nhìn thứ nhất từ mắt nhân vật (Phím V)"><span class="ci">👁️</span><span class="cl">Góc nhìn 1</span></button>
-          <div class="cam-section-title">Bay tới phòng</div>
-          <button class="cam-btn cam-room" id="btnCamOverview" data-room="overview" title="Xem toàn bộ 4 phòng (phím 0)"><span class="ci">🗺️</span><span class="cl">Toàn bộ</span><kbd>0</kbd></button>
-          <button class="cam-btn cam-room cam-pantry" id="btnCamPantry" data-room="pantry" title="Bay tới phòng Pantry (phím 1)"><span class="ci">🧋</span><span class="cl">Pantry</span><kbd>1</kbd></button>
-          <button class="cam-btn cam-room" id="btnCamReset" data-room="main" title="Bay tới phòng MKT chính (phím 2)"><span class="ci">🏢</span><span class="cl">Phòng MKT</span><kbd>2</kbd></button>
-          <button class="cam-btn cam-room cam-chotech" id="btnCamStudio" data-room="chotech" title="Bay tới Chợ Tech Studio Livestream (phím 3)"><span class="ci">🎙️</span><span class="cl">Chợ Tech</span><kbd>3</kbd></button>
-          <button class="cam-btn cam-room cam-party" id="btnCamParty" data-room="party" title="Bay tới Party Room (phím 4)"><span class="ci">🍻</span><span class="cl">Party</span><kbd>4</kbd></button>
+          <div class="cam-section-title">Chọn tầng</div>
+          <div class="floor-nav" id="floorNav" aria-label="Chọn tầng"></div>
+          <div class="cam-section-title" id="roomListTitle">Phòng</div>
+          <div class="room-list" id="roomList"></div>
           <div class="cam-section-title cam-hide-mobile">Khác</div>
           <button class="cam-btn" id="btnReturnSeat" title="Đưa nhân vật về ngồi tại bàn làm việc"><span class="ci">🪑</span><span class="cl">Về bàn ngồi</span></button>
           <div class="cam-zoom-row">
@@ -101,7 +97,7 @@
             <button class="cam-btn cam-mini" id="btnZoomOut" title="Thu nhỏ">－</button>
           </div>
           <div class="cam-help" id="camHelp">
-            <b>Kéo trái</b>: xoay<br /><b>Kéo phải / Shift+kéo</b>: dời phòng<br /><b>Lăn chuột</b>: zoom vào con trỏ<br /><b>Shift+WASD</b>: lướt • <b>0–4</b>: chọn phòng
+            <b>Kéo trái</b>: xoay<br /><b>Kéo phải / Shift+kéo</b>: dời phòng<br /><b>Lăn chuột</b>: zoom vào con trỏ<br /><b>Shift+WASD</b>: lướt • <b>1–6</b>: tầng • <b>0</b>: cả tòa
           </div>
         </div>
       </div>

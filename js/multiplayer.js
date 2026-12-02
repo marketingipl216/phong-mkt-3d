@@ -343,6 +343,7 @@ export class MultiplayerEngine {
       moving: Boolean(pose.moving),
       anim: String(extra.anim || ""),
       held: String(extra.held || ""),
+      floor: Number(extra.floor) || 4,
       updatedAt: now
     };
 

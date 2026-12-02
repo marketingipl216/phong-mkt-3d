@@ -2,9 +2,12 @@
 // chỉ đi lại trong Party Room (không bao giờ sang phòng MKT / Chợ Tech).
 // Tương tác: mời beer, 123 dô, đồng khởi, đánh bida, hát karaoke + các hoạt động tự chủ.
 // Thiết kế nguyên bản cho văn phòng IPL.
-import { PARTY, PARTY_BOUNDS, PARTY_GUESTS } from "./data.js";
-import { createLegoMinifigure } from "./minifigure3d.js";
-import { applyActionAnim, buildHeldMesh } from "./lifesim.js";
+import { PARTY, PARTY_BOUNDS } from "./data.js";
+import { applyActionAnim } from "./lifesim.js";
+
+// Party Room nằm ở tầng 5. Khách = nhân viên thật của tòa nhà lên chơi một lúc rồi về bàn
+// (không còn nhân vật nhân bản riêng cho Party).
+export const PARTY_FLOOR = 5;
 
 const PI = Math.PI;
 const sp = (x, z, rotY) => ({ x, z, rotY });
@@ -153,29 +156,40 @@ export function createParty(ctx) {
   let toastTimer = 50;
 
   const insideParty = (x, z) => x >= PARTY_BOUNDS.minX && x <= PARTY_BOUNDS.maxX && z >= PARTY_BOUNDS.minZ && z <= PARTY_BOUNDS.maxZ;
-  const guestBlocked = (x, z, pad = 0.28) => !insideParty(x, z) || ctx.collides(x, z, pad);
+  const guestBlocked = (x, z, pad = 0.28) => !insideParty(x, z) || ctx.collides(x, z, pad, PARTY_FLOOR);
+  let clock = 0;
 
-  // ----- Spawn 8 khách -----
-  const startSpots = [...TABLE_SEATS];
-  PARTY_GUESTS.forEach((g, i) => {
-    const member = { ...g, id: `g_${g.id}` };
-    const fig = createLegoMinifigure(member, "#a855f7");
-    fig.labelDiv.classList.add("party-guest");
-    fig.labelDiv.addEventListener("click", (e) => {
-      e.stopPropagation();
-      ctx.onGuestClick?.(member.id);
-    });
-    ctx.scene.add(fig.root);
-    const s0 = startSpots[i * 1 + (i >= 4 ? 2 : 0)];
-    const actor = { fig, x: s0.x, z: s0.z, rotY: s0.rotY, seated: false, moving: false, walkPhase: i * 0.9, waveTimer: 0, anim: null, holdingCoffee: false };
-    agents[member.id] = { id: member.id, guest: true, member, actor, task: null, pause: 1 + i * 1.3, held: null, heldMeshes: {} };
-    guestIds.push(member.id);
-  });
+  // ----- Nhận / trả khách (nhân viên lên Party Room) -----
+  function adopt(id, stay = 70 + Math.random() * 60) {
+    const actor = ctx.actors[id];
+    const member = ctx.getMember(id);
+    if (!actor || !member || agents[id]) return false;
+    agents[id] = { id, guest: true, member, actor, task: null, pause: 0.5 + Math.random() * 1.5, until: clock + stay };
+    guestIds.push(id);
+    actor.fig.labelDiv.classList.add("party-guest");
+    return true;
+  }
+  function release(id, silent = false) {
+    const a = agents[id];
+    if (!a || !a.guest) return;
+    endTask(a, true);
+    a.inEvent = false;
+    events = events.filter((ev) => !ev.parts.includes(id));
+    setHeld(a, null);
+    a.actor.anim = null;
+    a.actor.seated = false;
+    delete agents[id];
+    const i = guestIds.indexOf(id);
+    if (i >= 0) guestIds.splice(i, 1);
+    a.actor.fig.labelDiv.classList.remove("party-guest");
+    if (!silent) ctx.onGuestLeave?.(id);
+  }
 
   function playerAgent() {
     const pid = ctx.controlledId();
     const actor = ctx.actors[pid];
     if (!actor) return null;
+    if (agents[pid]?.guest) release(pid, true);
     if (!agents[pid] || agents[pid].actor !== actor) {
       // giữ task cũ nếu đổi nhân vật
       Object.keys(agents).forEach((k) => {
@@ -190,24 +204,11 @@ export function createParty(ctx) {
   }
   const nameOf = (id) => (agents[id]?.member || ctx.getMember(id) || {}).name || "";
 
-  // ----- Held items -----
+  // ----- Held items (dùng chung hệ đồ cầm tay của life-sim) -----
   function setHeld(a, kind) {
-    if (!a.guest) {
-      ctx.setHeld(a.id, kind || null);
-      return;
-    }
-    Object.values(a.heldMeshes).forEach((m) => { m.visible = false; });
-    a.held = kind || null;
-    if (kind) {
-      if (!a.heldMeshes[kind]) {
-        a.heldMeshes[kind] = buildHeldMesh(kind);
-        a.actor.fig.rightArmPivot.add(a.heldMeshes[kind]);
-      }
-      a.heldMeshes[kind].visible = true;
-    }
-    a.actor.holdingCoffee = Boolean(kind);
+    ctx.setHeld(a.id, kind || null);
   }
-  const heldOf = (a) => (a.guest ? a.held : ctx.getHeld?.(a.id) || null);
+  const heldOf = (a) => ctx.getHeld?.(a.id) || null;
 
   // ----- Reservations -----
   function reserve(key, id, prefer = null) {
@@ -250,7 +251,7 @@ export function createParty(ctx) {
       const back = tk.spot.rotY;
       const nx = tk.spot.x - Math.sin(back) * 0.75;
       const nz = tk.spot.z - Math.cos(back) * 0.75;
-      if (!(a.guest ? guestBlocked(nx, nz, 0.2) : ctx.collides(nx, nz, 0.2))) {
+      if (!(a.guest ? guestBlocked(nx, nz, 0.2) : ctx.collides(nx, nz, 0.2, a.actor.floor))) {
         a.actor.x = nx;
         a.actor.z = nz;
       }
@@ -289,7 +290,6 @@ export function createParty(ctx) {
 
   function moveAgent(a, tx, tz, speed, dt) {
     const actor = a.actor;
-    if (!a.guest) return ctx.moveActorToward(actor, tx - actor.x, tz - actor.z, speed, dt);
     const dx = tx - actor.x;
     const dz = tz - actor.z;
     const len = Math.hypot(dx, dz);
@@ -316,8 +316,21 @@ export function createParty(ctx) {
     const tk = a.task;
     const actor = a.actor;
     if (!tk) return;
+    if (tk.phase === "walk" && !a.guest) {
+      // người chơi: có thể đang ở tầng khác → đi thang máy lên tầng 5
+      if (!tk.path) tk.path = ctx.buildWalkPath(actor.x, actor.z, tk.spot.x, tk.spot.z, actor.floor, PARTY_FLOOR);
+      actor.moving = false;
+      tk.walkT = (tk.walkT || 0) + dt;
+      const st = tk.path.length ? ctx.stepPath(actor, tk.path, 6.0, dt) : "arrived";
+      if (st === "arrived" || tk.walkT > 80) {
+        if (actor.floor !== PARTY_FLOOR) ctx.setFloor?.(a.id, PARTY_FLOOR);
+        arrive(a);
+      }
+      ctx.publishPose?.(false);
+      return;
+    }
     if (tk.phase === "walk") {
-      if (!tk.path) tk.path = a.guest ? gridPath(actor.x, actor.z, tk.spot.x, tk.spot.z, guestBlocked) : ctx.buildWalkPath(actor.x, actor.z, tk.spot.x, tk.spot.z);
+      if (!tk.path) tk.path = gridPath(actor.x, actor.z, tk.spot.x, tk.spot.z, guestBlocked);
       const wp = tk.path[0];
       actor.moving = false;
       tk.walkT = (tk.walkT || 0) + dt;
@@ -796,9 +809,18 @@ export function createParty(ctx) {
 
   // ----- Vòng lặp -----
   function update(dt, elapsed) {
+    clock += dt;
     // người chơi
     const me = agents[ctx.controlledId()];
     if (me && me.task) updateTask(me, dt);
+
+    // khách hết giờ chơi → về bàn làm việc (không cắt ngang lúc đang cụng ly / tụ tập)
+    [...guestIds].forEach((id) => {
+      const a = agents[id];
+      if (!a) return;
+      if (ctx.isRemote?.(id) || id === ctx.controlledId()) { release(id, true); return; }
+      if (clock > a.until && !a.inEvent && !(a.task && (a.task.sync || a.task.gather))) release(id);
+    });
 
     guestIds.forEach((id) => {
       const a = agents[id];
@@ -808,7 +830,7 @@ export function createParty(ctx) {
         updateTask(a, dt);
       } else {
         a.actor.moving = false;
-        a.actor.anim = a.held ? "drink" : null;
+        a.actor.anim = heldOf(a) ? "drink" : null;
         a.pause -= dt;
         if (a.pause <= 0) {
           if (!guestAutonomy(a)) a.pause = 2;
@@ -824,13 +846,15 @@ export function createParty(ctx) {
       toastTimer = rnd(45, 75);
       // Một sếp hô → cả phòng (khách) về bàn nâng ly; không kéo người chơi đang bận việc khác
       const busy = guestIds.some((id) => agents[id].task?.gather) || guestIds.some((id) => agents[id].task?.sync && !agents[id].task.gather && agents[id].task.label !== "table" && agents[id].task.sync.members.some((m) => !agents[m]?.guest));
-      if (!busy) gatherAll(pick(guestIds), null, Math.random() < 0.35 ? "dongkhoi" : "toast");
+      if (!busy && guestIds.length >= 2) gatherAll(pick(guestIds), null, Math.random() < 0.35 ? "dongkhoi" : "toast");
     }
     updateEvents(dt);
   }
 
   return {
     update,
+    adopt,
+    release,
     guestIds,
     isGuest: (id) => Boolean(agents[id]?.guest),
     guestInfo: (id) => {
@@ -843,7 +867,6 @@ export function createParty(ctx) {
       }[tk.label] || "🎉 Đang quẩy";
       return { name: a.member.name, role: a.member.role, doing, x: a.actor.x, z: a.actor.z };
     },
-    figRoots: () => guestIds.map((id) => agents[id].actor.fig.root),
     guestPos: (id) => agents[id]?.actor,
     playerInteract,
     playerPoi,
@@ -857,6 +880,7 @@ export function createParty(ctx) {
     debugToast: (chug) => {
       const ids = guestIds.slice(0, 5);
       return startGroupToast(ids[0], ids, chug);
-    }
+    },
+    gatherAll: (initiatorId) => (guestIds.length ? gatherAll(initiatorId || pick(guestIds), null, "all") : false)
   };
 }

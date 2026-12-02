@@ -8,6 +8,28 @@ Phòng làm việc ảo **3D LEGO (Three.js WebGL)** dành cho team Marketing **
 - **Media Team**: Nữ (Design), Chinh (Social & Video)
 - **CSKH Team**: Việt (CSKH Tech), Hoàng (CSKH)
 
+## Tòa nhà IPL Group 6 tầng (mở rộng)
+| Tầng | Phòng |
+|---|---|
+| 6 | Sân thượng |
+| 5 | Sports (bóng đá, pickleball, cầu lông, cờ, gym) + Party Room |
+| 4 | Phòng MKT, Chợ Tech Studio, KT-HCNS, Phòng họp lớn (online, 50 chỗ) |
+| 3 | IPL Tân Bình, IPL Quận 5, IPL Thủ Đức, Phòng họp nhỏ (<15) |
+| 2 | Phòng Tổng Giám đốc (sàn kính nhìn xuống sảnh iCare), iRecovery, iSolution, Pantry |
+| 1 | iCare Tân Bình (iComputer + iMobile), iCare Quận 5, iCare Thủ Đức, sảnh + khu giữ xe |
+
+- **Phím 1–6** chọn tầng, **phím 0** xem toàn tòa nhà (tách lớp). Bảng camera bên phải có nút tầng + danh sách phòng của tầng.
+- **Click sàn ở tầng khác** → nhân vật tự đi tới thang máy, lên/xuống tầng rồi đi tiếp. Đứng cạnh thang máy bấm **E** để chọn tầng.
+- **Danh bạ nhân vật** (góc trái trên): tìm theo tên/chức vụ/phòng ban; 🎮 đóng vai, 📍 bay camera tới người đó.
+- Nhân viên mặc áo màu thương hiệu (IPL xanh, iCare đỏ, iRecovery xanh lá, iSolution vàng) có in logo; tên trùng được phân biệt bằng nhãn phòng ban.
+- Ngoại hình nhân sự mới đang để **trung tính** (không suy giới tính từ tên). Sửa trong `js/org.js` → `STAFF_ROWS` / `appearance`.
+- Dữ liệu tổ chức (phòng, nhân sự, tầng): `js/org.js`. Dựng tòa nhà: `js/building3d.js`. Tìm đường xuyên tầng: `js/nav.js`. Gộp hình tĩnh: `js/batch.js`.
+
+### Hiệu năng
+- Chỉ tầng đang xem được vẽ (các tầng khác `visible = false` → 0 draw call); người ở tầng ẩn vẫn sinh hoạt nhưng bỏ hoạt ảnh.
+- Đồ nội thất tĩnh của mỗi tầng mới được gộp thành 2–3 lưới (màu theo đỉnh), nhân vật dùng chung hình học/vật liệu.
+- Tìm đường A* dùng lưới tính sẵn theo tầng + heap.
+
 ## Tính năng chính
 - **Đồ họa 3D LEGO xoay 360°**: Sàn gạch LEGO xanh pastel có nút gạch, lối đi xanh navy, tường logo **IPL**, bảng **WIKI TEAM**, standee **Together We Grow**, kệ cúp, máy quay studio và **Robot IPL** vẫy tay.
 - **Điều khiển như game mô phỏng**:

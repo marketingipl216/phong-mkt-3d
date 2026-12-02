@@ -15,7 +15,13 @@ import { MultiplayerEngine } from "./multiplayer.js";
 import { buildPantryRoom } from "./pantry3d.js";
 import { createLifeSim, applyActionAnim, POI_ACTIONS, ACTIVITIES, SOCIALS, MILKTEA_FLAVORS } from "./lifesim.js";
 import { buildPartyRoom } from "./party3d.js";
-import { createParty } from "./party.js";
+import { createParty, PARTY_FLOOR } from "./party.js";
+import {
+  ALL_MEMBERS, FLOORS, ROOMS, ROOM_BY_ID, BRANDS, CORES, NAV_BOUNDS, FLOOR_H, EXPLODE_H, BUILD,
+  DEPT_GROUPS, roomAt
+} from "./org.js";
+import { buildBuilding, SCREEN_MAT } from "./building3d.js";
+import { createNav } from "./nav.js";
 
 function deepClone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -40,138 +46,24 @@ function angleLerp(a, b, t) {
   return a + diff * t;
 }
 
-function collidesWithObstacle(x, z, pad = 0.28) {
-  if (x < ROOM_BOUNDS.minX || x > ROOM_BOUNDS.maxX || z < ROOM_BOUNDS.minZ || z > ROOM_BOUNDS.maxZ) {
-    return true;
-  }
-  for (const box of OBSTACLES) {
-    if (x > box.minX - pad && x < box.maxX + pad && z > box.minZ - pad && z < box.maxZ + pad) {
-      return true;
-    }
-  }
-  return false;
+// --- Va chạm & tìm đường theo tầng (nav.js) ---
+let nav = null;
+function collidesWithObstacle(x, z, pad = 0.28, floor = 4) {
+  return nav ? nav.collides(floor, x, z, pad) : false;
 }
-
-function segmentBlocked(x1, z1, x2, z2) {
-  const steps = Math.max(4, Math.ceil(Math.hypot(x2 - x1, z2 - z1) * 2.2));
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    if (collidesWithObstacle(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t, 0.28)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-// True Grid A* Pathfinding across the 36x26 office -> NEVER gets stuck behind any desk!
-function buildWalkPath(sx, sz, tx, tz) {
-  if (!segmentBlocked(sx, sz, tx, tz)) {
-    return [{ x: tx, z: tz }];
-  }
-
-  const step = 1.0;
-  const cols = Math.floor((ROOM_BOUNDS.maxX - ROOM_BOUNDS.minX) / step) + 1;
-  const rows = Math.floor((ROOM_BOUNDS.maxZ - ROOM_BOUNDS.minZ) / step) + 1;
-  const toGrid = (x, z) => ({
-    c: Math.max(0, Math.min(cols - 1, Math.round((x - ROOM_BOUNDS.minX) / step))),
-    r: Math.max(0, Math.min(rows - 1, Math.round((z - ROOM_BOUNDS.minZ) / step)))
-  });
-  const toWorld = (c, r) => ({
-    x: ROOM_BOUNDS.minX + c * step,
-    z: ROOM_BOUNDS.minZ + r * step
-  });
-
-  const start = toGrid(sx, sz);
-  const goal = toGrid(tx, tz);
-  const key = (c, r) => `${c},${r}`;
-  const startKey = key(start.c, start.r);
-  const goalKey = key(goal.c, goal.r);
-
-  const open = new Map([[startKey, { c: start.c, r: start.r, g: 0, f: Math.hypot(goal.c - start.c, goal.r - start.r) }]]);
-  const closed = new Set();
-  const cameFrom = new Map();
-  const dirs = [
-    [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
-    [1, 1, 1.41], [1, -1, 1.41], [-1, 1, 1.41], [-1, -1, 1.41]
-  ];
-
-  let found = false;
-  let guard = 0;
-  while (open.size > 0 && guard++ < 9000) {
-    let bestK = null;
-    let bestNode = null;
-    for (const [k, node] of open) {
-      if (!bestNode || node.f < bestNode.f) {
-        bestNode = node;
-        bestK = k;
-      }
-    }
-    if (bestK === goalKey) {
-      found = true;
-      break;
-    }
-    open.delete(bestK);
-    closed.add(bestK);
-
-    for (const [dc, dr, cost] of dirs) {
-      const nc = bestNode.c + dc;
-      const nr = bestNode.r + dr;
-      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-      const nk = key(nc, nr);
-      if (closed.has(nk)) continue;
-
-      const wp = toWorld(nc, nr);
-      if (nk !== goalKey && collidesWithObstacle(wp.x, wp.z, 0.34)) continue;
-
-      const ng = bestNode.g + cost;
-      const existing = open.get(nk);
-      if (!existing || ng < existing.g) {
-        cameFrom.set(nk, bestK);
-        open.set(nk, { c: nc, r: nr, g: ng, f: ng + Math.hypot(goal.c - nc, goal.r - nr) });
-      }
-    }
-  }
-
-  if (!found) {
-    return [{ x: tx, z: tz }];
-  }
-
-  const rawPts = [];
-  let cur = goalKey;
-  while (cur && cur !== startKey) {
-    const [c, r] = cur.split(",").map(Number);
-    rawPts.push(toWorld(c, r));
-    cur = cameFrom.get(cur);
-  }
-  rawPts.reverse();
-  if (rawPts.length > 0) {
-    rawPts[rawPts.length - 1] = { x: tx, z: tz };
-  }
-
-  // Smooth/simplify waypoints via line-of-sight pruning
-  const smoothed = [];
-  let anchorX = sx;
-  let anchorZ = sz;
-  for (let i = 0; i < rawPts.length; i++) {
-    const isLast = i === rawPts.length - 1;
-    if (!isLast && !segmentBlocked(anchorX, anchorZ, rawPts[i + 1].x, rawPts[i + 1].z)) {
-      continue;
-    }
-    smoothed.push(rawPts[i]);
-    anchorX = rawPts[i].x;
-    anchorZ = rawPts[i].z;
-  }
-  return smoothed.length > 0 ? smoothed : [{ x: tx, z: tz }];
+// Đường đi (có thể đổi tầng qua thang máy). Gọi cũ 4 tham số = cùng tầng 4.
+function buildWalkPath(sx, sz, tx, tz, sf = 4, tf = sf) {
+  return nav.path(sx, sz, sf, tx, tz, tf);
 }
 
 // --- Load & Persist Member Data ---
 function loadMembers() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return deepClone(DEFAULT_MEMBERS);
+    if (!raw) return deepClone(ALL_MEMBERS);
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return deepClone(DEFAULT_MEMBERS);
-    return DEFAULT_MEMBERS.map((def) => {
+    if (!Array.isArray(parsed)) return deepClone(ALL_MEMBERS);
+    return ALL_MEMBERS.map((def) => {
       const m = parsed.find((x) => x.id === def.id);
       if (!m) return deepClone(def);
       return {
@@ -182,9 +74,10 @@ function loadMembers() {
       };
     });
   } catch {
-    return deepClone(DEFAULT_MEMBERS);
+    return deepClone(ALL_MEMBERS);
   }
 }
+const mktMembers = () => state.members.filter((m) => m.dept === "mkt");
 
 function saveMembers(members) {
   try {
@@ -206,6 +99,8 @@ const state = {
   controlledId: "tri",
   inspectedId: null,
   activeFilter: "all",
+  viewFloor: 4,
+  overview: false,
   cameraMode: "orbit", // "orbit" | "follow" | "fpv"
   fpvYaw: Math.PI,
   fpvPitch: -0.06,
@@ -309,7 +204,7 @@ function updateTicker(text) {
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#cce5f8");
 
-const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 320);
+const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 520);
 const DEFAULT_CAM_POS = new THREE.Vector3(9.0, 35.0, 45.0);
 const DEFAULT_CAM_TARGET = new THREE.Vector3(-5.0, 0.8, 0.5);
 const PANTRY_CAM_POS = new THREE.Vector3(-12.5, 14.5, 15.5);
@@ -320,17 +215,32 @@ const PARTY_CAM_POS = new THREE.Vector3(44.0, 21.0, 24.0);
 const PARTY_CAM_TARGET = new THREE.Vector3(46.5, 0.8, -1.0);
 const OVERVIEW_CAM_POS = new THREE.Vector3(12.0, 76.0, 64.0);
 const OVERVIEW_CAM_TARGET = new THREE.Vector3(12.0, 0.5, 0.5);
+// Góc camera cho từng phòng (toạ độ trong tầng; cộng thêm độ cao tầng khi bay tới)
 const ROOM_VIEWS = {
-  overview: { pos: OVERVIEW_CAM_POS, target: OVERVIEW_CAM_TARGET, ticker: "🗺️ Toàn bộ văn phòng: Pantry • Phòng MKT • Chợ Tech Studio • Party Room" },
-  pantry: { pos: PANTRY_CAM_POS, target: PANTRY_CAM_TARGET, ticker: "🧋 Đang xem phòng Pantry — bếp, bàn ăn, sofa và quầy trà sữa IPL!" },
-  main: { pos: DEFAULT_CAM_POS, target: DEFAULT_CAM_TARGET, ticker: "🏢 Đang xem Phòng MKT chính — bàn làm việc của cả team!" },
-  chotech: { pos: STUDIO_CAM_POS, target: STUDIO_CAM_TARGET, ticker: "🎙️ Đang xem phòng Chợ Tech Studio Livestream (tone cam vàng)!" },
-  party: { pos: PARTY_CAM_POS, target: PARTY_CAM_TARGET, ticker: "🍻 Đang xem Party Room — bàn tiệc, bếp nướng, quầy bia, bida, karaoke!" }
+  pantry: { pos: PANTRY_CAM_POS, target: PANTRY_CAM_TARGET },
+  mkt: { pos: DEFAULT_CAM_POS, target: DEFAULT_CAM_TARGET },
+  chotech: { pos: STUDIO_CAM_POS, target: STUDIO_CAM_TARGET },
+  party: { pos: PARTY_CAM_POS, target: PARTY_CAM_TARGET }
 };
+function roomView(room) {
+  if (ROOM_VIEWS[room.id]) return ROOM_VIEWS[room.id];
+  const cx = (room.x1 + room.x2) / 2;
+  const cz = (room.z1 + room.z2) / 2;
+  const span = Math.max(room.x2 - room.x1, (room.z2 - room.z1) * 1.25);
+  return {
+    pos: new THREE.Vector3(cx + span * 0.12, 6 + span * 0.62, cz + 8 + span * 0.72),
+    target: new THREE.Vector3(cx, 0.8, cz - 1)
+  };
+}
+const FLOOR_VIEW = { pos: new THREE.Vector3(12.0, 74.0, 72.0), target: new THREE.Vector3(12.0, 0.5, 2.0) };
+const BUILDING_VIEW = { pos: new THREE.Vector3(140, 118, 168), target: new THREE.Vector3(12, 40, 0) };
 camera.position.copy(DEFAULT_CAM_POS);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const IS_COARSE = window.matchMedia("(pointer: coarse)").matches;
+const renderer = new THREE.WebGLRenderer({ antialias: !IS_COARSE, powerPreference: "high-performance" });
+// Điện thoại: giới hạn độ phân giải để giữ khung hình mượt
+let maxDpr = Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1.5 : 2);
+renderer.setPixelRatio(maxDpr);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -353,7 +263,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.07;
 controls.target.copy(DEFAULT_CAM_TARGET);
 controls.minDistance = 4;
-controls.maxDistance = 140;
+controls.maxDistance = 270;
 controls.maxPolarAngle = Math.PI / 2.08;
 controls.minPolarAngle = 0.02;
 // Kéo phòng (pan) trượt trên mặt sàn thay vì theo màn hình → lướt qua các phòng tự nhiên
@@ -367,20 +277,25 @@ controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, R
 controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
 renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 
-// Giới hạn vùng camera được lướt tới: phủ cả 4 phòng (Pantry → Party Room)
-const CAM_BOUNDS = { minX: -40, maxX: 64, minZ: -22, maxZ: 24 };
+// Giới hạn vùng camera: phủ cả tầng (2 lõi thang máy + hành lang); độ cao theo tầng đang xem
+const CAM_BOUNDS = { minX: -50, maxX: 74, minZ: -24, maxZ: 30 };
 const _camClampDelta = new THREE.Vector3();
+function floorBase(f = state.viewFloor) {
+  return floors ? floors[f].group.position.y : (f - 1) * FLOOR_H;
+}
 function clampCameraTarget() {
   const t = controls.target;
+  const base = state.overview ? 0 : floorBase();
+  const top = state.overview ? 90 : base + 6;
   const cx = Math.max(CAM_BOUNDS.minX, Math.min(CAM_BOUNDS.maxX, t.x));
   const cz = Math.max(CAM_BOUNDS.minZ, Math.min(CAM_BOUNDS.maxZ, t.z));
-  const cy = Math.max(0, Math.min(6, t.y));
+  const cy = Math.max(base, Math.min(top, t.y));
   _camClampDelta.set(cx - t.x, cy - t.y, cz - t.z);
   if (_camClampDelta.lengthSq() > 0) {
     t.add(_camClampDelta);
     camera.position.add(_camClampDelta);
   }
-  if (camera.position.y < 1.2) camera.position.y = 1.2;
+  if (camera.position.y < base + 1.2) camera.position.y = base + 1.2;
 }
 
 // Bay camera mượt (thay vì nhảy cụt) — dùng cho nút phòng, toàn cảnh, bám theo
@@ -414,11 +329,11 @@ dirLight.position.set(22, 34, 24);
 dirLight.target.position.set(12, 0, 0);
 scene.add(dirLight.target);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.width = 2048;
-dirLight.shadow.mapSize.height = 2048;
+dirLight.shadow.mapSize.width = IS_COARSE ? 1024 : 2048;
+dirLight.shadow.mapSize.height = IS_COARSE ? 1024 : 2048;
 dirLight.shadow.camera.near = 2;
 dirLight.shadow.camera.far = 130;
-const d = 58;
+const d = 64;
 dirLight.shadow.camera.left = -d;
 dirLight.shadow.camera.right = d;
 dirLight.shadow.camera.top = d;
@@ -430,18 +345,223 @@ const fillLight = new THREE.DirectionalLight("#bae6fd", 0.45);
 fillLight.position.set(-10, 10, -8);
 scene.add(fillLight);
 
-// Build 3D IPL Office World (+ phòng Pantry bên trái)
-const worldParts = buildIplOfficeWorld(scene);
-const pantryParts = buildPantryRoom(worldParts.world);
-const partyParts = buildPartyRoom(worldParts.world);
+// Dựng tòa nhà 6 tầng (MKT + Chợ Tech ở tầng 4, Pantry tầng 2, Party tầng 5 dựng lại vào đúng tầng)
+const building = buildBuilding(scene, {
+  buildWorld4: (g) => buildIplOfficeWorld(g, { pins: false, leftDoorSign: "KT-HCNS 🧾" }),
+  buildPantry: (g) => buildPantryRoom(g),
+  buildParty: (g) => buildPartyRoom(g)
+});
+const floors = building.floors;
+const worldParts = building.legacy.world;
+const pantryParts = building.legacy.pantry;
+const partyParts = building.legacy.party;
+worldParts.screenMats.push(SCREEN_MAT);
+nav = createNav({
+  bounds: NAV_BOUNDS,
+  obstaclesByFloor: Object.fromEntries(Object.values(floors).map((F) => [F.n, F.obstacles])),
+  cores: CORES
+});
+nav.warm(4);
+const ALL_POI_MARKERS = Object.values(floors).flatMap((F) => F.poiMarkers);
+Object.values(floors).forEach((F) => scene.add(F.group));
 
-// Spawn 8 Articulated 3D LEGO Minifigures
+// --- Hiển thị theo tầng: chỉ tầng đang xem được vẽ (group.visible = false → 0 draw call, nhãn tự ẩn) ---
+function placeFloors(explode) {
+  Object.values(floors).forEach((F) => {
+    F.group.position.y = (F.n - 1) * (explode ? EXPLODE_H : FLOOR_H);
+    F.group.updateMatrixWorld(true);
+  });
+}
+function labelShouldShow(actor) {
+  if (state.overview || actor.floor !== state.viewFloor) return false;
+  return !(state.cameraMode === "fpv" && actor.memberId === state.controlledId);
+}
+function syncLabels() {
+  Object.values(state.actors).forEach((a) => { a.fig.labelObj.visible = labelShouldShow(a); });
+}
+function applyFloorVisibility() {
+  const v = state.viewFloor;
+  Object.values(floors).forEach((F) => {
+    // Tầng 2 (phòng TGĐ sàn kính) nhìn xuống được sảnh tầng 1 → vẽ thêm tầng 1 bên dưới
+    F.group.visible = state.overview || F.n === v || (v === 2 && F.n === 1);
+    F.pins.visible = !state.overview && F.n === v;
+    F.tags.visible = !state.overview && F.n === v;
+    if (F.overviewTag) F.overviewTag.visible = state.overview;
+  });
+  syncLabels();
+}
+function lightsTo(base, overview) {
+  dirLight.castShadow = !overview;
+  if (overview) {
+    dirLight.position.set(70, 150, 90);
+    dirLight.target.position.set(12, 36, 0);
+  } else {
+    dirLight.position.set(22, base + 34, 24);
+    dirLight.target.position.set(12, base, 0);
+  }
+  fillLight.position.set(-10, base + 10, -8);
+}
+function showFloor(f, { fly = true, keepTarget = false } = {}) {
+  if (!floors[f]) return;
+  const wasOverview = state.overview;
+  const prevBase = floorBase();
+  state.overview = false;
+  state.viewFloor = f;
+  placeFloors(false);
+  applyFloorVisibility();
+  const base = floorBase(f);
+  lightsTo(base, false);
+  if (keepTarget && !wasOverview) {
+    const dy = base - prevBase;
+    camera.position.y += dy;
+    controls.target.y += dy;
+    if (camFly.active) { camFly.toPos.y += dy; camFly.toTgt.y += dy; camFly.fromPos.y += dy; camFly.fromTgt.y += dy; }
+  } else if (fly) {
+    const v = f === 4 ? ROOM_VIEWS.mkt : FLOOR_VIEW;
+    flyCamera(v.pos.clone().setY(v.pos.y + base), v.target.clone().setY(v.target.y + base), wasOverview ? 1.1 : 0.9);
+  }
+  renderFloorUi();
+  const info = FLOORS[f - 1];
+  if (!keepTarget) updateTicker(`${info.icon} ${info.name}: ${info.title}`);
+}
+function showBuilding() {
+  if (state.cameraMode !== "orbit") setCameraMode("orbit");
+  state.overview = true;
+  placeFloors(true);
+  applyFloorVisibility();
+  lightsTo(0, true);
+  flyCamera(BUILDING_VIEW.pos, BUILDING_VIEW.target, 1.1);
+  renderFloorUi();
+  updateTicker("🏢 Toàn tòa nhà IPL Group — bấm vào tên tầng để vào xem chi tiết");
+}
+function goToRoom(roomId) {
+  const room = ROOM_BY_ID[roomId];
+  if (!room) return;
+  if (state.cameraMode !== "orbit") setCameraMode("orbit");
+  if (state.overview || state.viewFloor !== room.floor) showFloor(room.floor, { fly: false });
+  const v = roomView(room);
+  const base = floorBase(room.floor);
+  flyCamera(v.pos.clone().setY(v.pos.y + base), v.target.clone().setY(v.target.y + base));
+  updateTicker(`${room.icon || "📍"} ${room.name} — ${FLOORS[room.floor - 1].name}`);
+  closeCamMenuOnMobile();
+}
+// Thanh chọn tầng + danh sách phòng của tầng đang xem
+function renderFloorUi() {
+  const fnav = document.getElementById("floorNav");
+  const list = document.getElementById("roomList");
+  if (fnav && !fnav.dataset.ready) {
+    fnav.dataset.ready = "1";
+    const mk = (label, title, key, onClick, attr) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "floor-btn";
+      b.title = title;
+      b.innerHTML = label;
+      Object.entries(attr).forEach(([k, v]) => { b.dataset[k] = v; });
+      b.addEventListener("click", () => { onClick(); closeCamMenuOnMobile(); });
+      fnav.appendChild(b);
+    };
+    mk("🏢", "Xem toàn tòa nhà (phím 0)", "0", showBuilding, { floor: "0" });
+    for (let n = FLOORS.length; n >= 1; n--) {
+      const info = FLOORS[n - 1];
+      mk(`<b>${n}</b>`, `${info.name}: ${info.title} (phím ${n})`, String(n), () => showFloor(n), { floor: String(n) });
+    }
+  }
+  if (fnav) fnav.querySelectorAll(".floor-btn").forEach((b) => {
+    const n = Number(b.dataset.floor);
+    b.classList.toggle("active", state.overview ? n === 0 : n === state.viewFloor);
+    const cnt = n ? Object.values(state.actors).filter((a) => a.floor === n).length : 0;
+    b.dataset.count = cnt ? String(cnt) : "";
+  });
+  if (list) {
+    if (state.overview) {
+      list.innerHTML = FLOORS.slice().reverse().map((f) => `<button type="button" class="cam-btn cam-room" data-goto-floor="${f.n}"><span class="ci">${f.icon}</span><span class="cl">${escapeHtml(f.name)} • ${escapeHtml(f.title)}</span></button>`).join("");
+    } else {
+      list.innerHTML = ROOMS.filter((r) => r.floor === state.viewFloor).map((r) => `<button type="button" class="cam-btn cam-room${r.brand ? ` brand-${r.brand}` : ""}" data-room="${r.id}"><span class="ci">${r.icon || "📍"}</span><span class="cl">${escapeHtml(r.name)}</span></button>`).join("");
+    }
+    list.querySelectorAll("[data-room]").forEach((b) => b.addEventListener("click", () => goToRoom(b.dataset.room)));
+    list.querySelectorAll("[data-goto-floor]").forEach((b) => b.addEventListener("click", () => { showFloor(Number(b.dataset.gotoFloor)); closeCamMenuOnMobile(); }));
+  }
+  const ttl = document.getElementById("roomListTitle");
+  if (ttl) ttl.textContent = state.overview ? "Các tầng" : `Phòng ở ${FLOORS[state.viewFloor - 1].name}`;
+}
+Object.values(floors).forEach((F) => {
+  F.overviewTag?.element.addEventListener("click", (e) => { e.stopPropagation(); showFloor(F.n); });
+});
+// Cho bóng/cầu trên sân thể thao bay giữa những người đang chơi
+const _playerWrap = {};
+const floorCtx = { players: (key) => lifesim.playersAt(key).map((id) => _playerWrap[id] || (_playerWrap[id] = { pos: () => state.actors[id] })) };
+
+// Đổi tầng cho 1 nhân vật (gắn hình vào group của tầng đó)
+function setActorFloor(actorOrId, f) {
+  const actor = typeof actorOrId === "string" ? state.actors[actorOrId] : actorOrId;
+  if (!actor || !floors[f]) return;
+  const changed = actor.floor !== f;
+  actor.floor = f;
+  floors[f].group.add(actor.fig.root);
+  actor.fig.labelObj.visible = labelShouldShow(actor);
+  if (changed && actor.memberId === state.controlledId && !state.overview && f !== state.viewFloor) {
+    showFloor(f, { fly: state.cameraMode !== "fpv", keepTarget: true });
+  }
+}
+
+// Đi theo danh sách waypoint; waypoint có .ride = vào thang máy đổi tầng
+function stepPath(actor, path, speed, dt) {
+  if (actor.rideT > 0) {
+    actor.rideT -= dt;
+    actor.moving = false;
+    if (actor.rideT <= 0) {
+      actor.rideT = 0;
+      actor.fig.root.visible = true;
+      setActorFloor(actor, actor.rideTo);
+    }
+    return "moving";
+  }
+  const wp = path[0];
+  if (!wp) return "arrived";
+  const dx = wp.x - actor.x;
+  const dz = wp.z - actor.z;
+  if (Math.hypot(dx, dz) < 0.32) {
+    path.shift();
+    if (wp.ride && wp.ride !== actor.floor) {
+      actor.x = wp.x;
+      actor.z = wp.z;
+      actor.rideT = 1.3;
+      actor.rideTo = wp.ride;
+      actor.moving = false;
+      actor.seated = false;
+      actor.fig.root.visible = false;
+      if (actor.floor === state.viewFloor && Math.random() < 0.5) showSpeech3D(actor.memberId, `🛗 Lên tầng ${wp.ride}`, 1400);
+      return "moving";
+    }
+    return path.length ? "moving" : "arrived";
+  }
+  const ok = moveActorToward(actor, dx, dz, speed, dt);
+  if (!ok) {
+    actor.stuckT = (actor.stuckT || 0) + dt;
+    if (actor.stuckT > 0.45) {
+      actor.stuckT = 0;
+      if (wp.ride) {
+        actor.x = wp.x;
+        actor.z = wp.z;
+      } else {
+        path.shift();
+        if (!path.length) return "arrived";
+      }
+    }
+  } else {
+    actor.stuckT = 0;
+  }
+  return "moving";
+}
+
+// Spawn toàn bộ nhân vật LEGO (MKT + các phòng ban)
 state.members.forEach((member, idx) => {
   const statusMeta = getStatusMeta(member.status);
   const fig = createLegoMinifigure(member, statusMeta.color);
   fig.root.position.set(member.seat.x, 0, member.seat.z);
   fig.root.rotation.y = member.seat.rotY;
-  scene.add(fig.root);
+  floors[member.floor || 4].group.add(fig.root);
 
   fig.labelDiv.addEventListener("click", (e) => {
     e.stopPropagation();
@@ -449,6 +569,8 @@ state.members.forEach((member, idx) => {
   });
 
   state.actors[member.id] = {
+    memberId: member.id,
+    floor: member.floor || 4,
     fig,
     x: member.seat.x,
     z: member.seat.z,
@@ -459,7 +581,7 @@ state.members.forEach((member, idx) => {
     walkPhase: idx * 0.7,
     waveTimer: 0,
     aiTarget: null,
-    aiPause: 4 + idx * 1.9,
+    aiPause: 3 + (idx % 17) * 1.3 + Math.random() * 4,
     remoteTarget: null
   };
 });
@@ -473,7 +595,13 @@ const lifesim = createLifeSim({
   isRemote: (id) => mp.isRemoteControlled(id),
   buildWalkPath,
   moveActorToward: (actor, dx, dz, speed, dt) => moveActorToward(actor, dx, dz, speed, dt),
-  collides: (x, z, pad) => collidesWithObstacle(x, z, pad),
+  collides: (x, z, pad, floor) => collidesWithObstacle(x, z, pad, floor ?? 4),
+  stepPath: (actor, path, speed, dt) => stepPath(actor, path, speed, dt),
+  setFloor: (id, f) => setActorFloor(id, f),
+  isGuest: (o) => party.isGuest(o),
+  onActivityDone: (id, act, def) => {
+    if (def && def.partyJoin && id !== state.controlledId && !mp.isRemoteControlled(id)) party.adopt(id);
+  },
   say: (id, text, dur) => showSpeech3D(id, text, dur),
   ticker: (text) => updateTicker(text),
   publishPose: (force) => {
@@ -490,12 +618,15 @@ const lifesim = createLifeSim({
 
 // --- Party Room: 8 nhân vật khách hoạt động độc lập (chỉ trong Party Room) ---
 const party = createParty({
-  scene,
   room: partyParts,
+  isRemote: (id) => mp.isRemoteControlled(id),
+  stepPath: (actor, path, speed, dt) => stepPath(actor, path, speed, dt),
+  setFloor: (id, f) => setActorFloor(id, f),
+  onGuestLeave: (id) => { if (id !== state.controlledId) lifesim.queue(id, "work_desk"); },
   actors: state.actors,
   controlledId: () => state.controlledId,
   getMember: (id) => getMember(id),
-  collides: (x, z, pad) => collidesWithObstacle(x, z, pad),
+  collides: (x, z, pad, floor) => collidesWithObstacle(x, z, pad, floor ?? PARTY_FLOOR),
   buildWalkPath,
   moveActorToward: (actor, dx, dz, speed, dt) => moveActorToward(actor, dx, dz, speed, dt),
   say: (id, text, dur) => showSpeech3D(id, text, dur),
@@ -512,14 +643,13 @@ const party = createParty({
     state.clickTarget = null;
     worldParts.targetMarker.visible = false;
     closeInteractionPanel();
-  },
-  onGuestClick: (gid) => openInteractionPanel({ type: "guest", id: gid })
+  }
 });
 window.__party = party;
-window.__ipl3d = { camera, controls, state };
+window.__ipl3d = { camera, controls, state, renderer, floors, nav, lifesim, party, showFloor, showBuilding, goToRoom, setActorFloor };
 
 // Wire POI pin clicks -> open Contextual Person-to-Object Interaction Panel!
-worldParts.poiMarkers.forEach(({ poi, element }) => {
+ALL_POI_MARKERS.forEach(({ poi, element }) => {
   element.addEventListener("click", (e) => {
     e.stopPropagation();
     openInteractionPanel({ type: "poi", id: poi.id });
@@ -535,7 +665,7 @@ const mp = new MultiplayerEngine({
   },
   getMyExtras: () => {
     const a = state.actors[state.controlledId];
-    return a ? { anim: a.anim || "", held: a.heldItem || "" } : {};
+    return a ? { anim: a.anim || "", held: a.heldItem || "", floor: a.floor || 4 } : {};
   },
   onConnectionChange: (info) => {
     el.cloudStatusLabel.textContent = info.label;
@@ -546,7 +676,7 @@ const mp = new MultiplayerEngine({
     Object.entries(presenceMap).forEach(([memberId, p]) => {
       const actor = state.actors[memberId];
       if (!actor || memberId === state.controlledId) return;
-      actor.remoteTarget = { x: p.x, z: p.z, rotY: p.rotY, seated: p.seated, moving: p.moving, anim: p.anim || "", held: p.held || "" };
+      actor.remoteTarget = { x: p.x, z: p.z, rotY: p.rotY, seated: p.seated, moving: p.moving, anim: p.anim || "", held: p.held || "", floor: Number(p.floor) || 4 };
       actor.aiTarget = null;
     });
     refreshRemoteBadges();
@@ -639,20 +769,22 @@ function setControlledCharacter(memberId) {
     const actor = state.actors[m.id];
     const isMe = m.id === memberId;
     actor.fig.labelDiv.classList.toggle("is-player", isMe);
-    actor.fig.selectionRing.material.opacity = isMe ? 0.92 : 0.0;
+    actor.fig.selectionRing.visible = isMe;
     actor.fig.headGroup.visible = !(state.cameraMode === "fpv" && isMe);
-    actor.fig.labelObj.visible = !(state.cameraMode === "fpv" && isMe);
     if (isMe) {
       actor.aiTarget = null;
       actor.remoteTarget = null;
     }
   });
 
+  syncLabels();
+  if (party.isGuest(memberId)) party.release(memberId, true);
   renderHudAvatars();
   updateHeldItemHud();
   if (state.inspectedId) renderDrawer();
 
   const myActor = state.actors[memberId];
+  if (myActor && !state.overview && myActor.floor !== state.viewFloor) showFloor(myActor.floor);
   if (myActor) {
     state.fpvYaw = myActor.rotY;
     mp.setMyMember(memberId, {
@@ -664,7 +796,7 @@ function setControlledCharacter(memberId) {
     });
     updateOnlineCount();
     showSpeech3D(memberId, `🎮 Đang điều khiển ${member.name}!`, 2600);
-    updateTicker(`Bạn đang đóng vai ${member.name} (${member.role}) — dùng WASD hoặc Click sàn để di chuyển!`);
+    updateTicker(`Bạn đang đóng vai ${member.name} (${member.role}${member.deptShort ? ` • ${member.deptShort}` : ""}) — WASD hoặc click sàn để đi, click sàn tầng khác để đi thang máy!`);
   }
 }
 
@@ -697,12 +829,13 @@ function setCameraMode(mode) {
   el.fpvBanner.setAttribute("aria-hidden", String(!isFpv));
 
   const player = state.actors[state.controlledId];
+  if (player && mode !== "orbit" && (state.overview || player.floor !== state.viewFloor)) showFloor(player.floor, { fly: false });
+  const pb = player ? floorBase(player.floor) : 0;
   state.members.forEach((m) => {
     const a = state.actors[m.id];
-    const hideSelf = isFpv && m.id === state.controlledId;
-    a.fig.headGroup.visible = !hideSelf;
-    a.fig.labelObj.visible = !hideSelf;
+    a.fig.headGroup.visible = !(isFpv && m.id === state.controlledId);
   });
+  syncLabels();
 
   if (isFpv && player) {
     state.fpvYaw = player.rotY;
@@ -713,34 +846,18 @@ function setCameraMode(mode) {
   } else if (player && prevMode === "fpv") {
     // Thoát góc nhìn 1 → lùi camera ra sau lưng nhân vật thay vì nhảy về phòng chính
     const back = new THREE.Vector3(-Math.sin(player.rotY), 0, -Math.cos(player.rotY));
-    camera.position.set(player.x + back.x * 11, 10.5, player.z + back.z * 11);
-    controls.target.set(player.x, 1.0, player.z);
-    flyCamera(new THREE.Vector3(player.x + back.x * 12, 11.5, player.z + back.z * 12), new THREE.Vector3(player.x, 1.0, player.z), 0.5);
+    camera.position.set(player.x + back.x * 11, pb + 10.5, player.z + back.z * 11);
+    controls.target.set(player.x, pb + 1.0, player.z);
+    flyCamera(new THREE.Vector3(player.x + back.x * 12, pb + 11.5, player.z + back.z * 12), new THREE.Vector3(player.x, pb + 1.0, player.z), 0.5);
   } else if (player && mode === "follow") {
     // Giữ hướng nhìn hiện tại, chỉ kéo camera về gần nhân vật
     const off = new THREE.Vector3().subVectors(camera.position, controls.target);
     const dist = Math.min(Math.max(off.length(), 10), 20);
     off.setLength(dist);
     if (off.y < 5) off.y = 5;
-    const tgt = new THREE.Vector3(player.x, 1.0, player.z);
+    const tgt = new THREE.Vector3(player.x, pb + 1.0, player.z);
     flyCamera(tgt.clone().add(off), tgt, 0.7);
   }
-}
-
-function goToRoom(room) {
-  const v = ROOM_VIEWS[room];
-  if (!v) return;
-  if (state.cameraMode !== "orbit") setCameraMode("orbit");
-  flyCamera(v.pos, v.target);
-  updateTicker(v.ticker);
-  closeCamMenuOnMobile();
-}
-
-function currentRoomOf(x) {
-  if (x < -18) return "pantry";
-  if (x < 17.5) return "main";
-  if (x < 34) return "chotech";
-  return "party";
 }
 
 function closeCamMenuOnMobile() {
@@ -796,7 +913,23 @@ function openInteractionPanel(target) {
     const rv = lifesim.getRel(me.id, other.id);
     const lv = lifesim.relLevel(rv);
     const om = lifesim.mood(other.id);
-    el.interactionTargetName.textContent = `${other.name} (${other.role}) • ${om.emoji} ${om.label} • ${lv.icon} ${lv.label} ${Math.round(rv)}`;
+    el.interactionTargetName.textContent = `${other.name} (${other.role}${other.deptShort ? ` • ${other.deptShort}` : ""}) • ${om.emoji} ${om.label} • ${lv.icon} ${lv.label} ${Math.round(rv)}`;
+
+    if (party.isGuest(other.id)) {
+      const info = party.guestInfo(other.id);
+      el.interactionBadge.textContent = `🍻 Party Room • ${info ? info.doing : ""}`;
+      [
+        ["beer", "🍺 Mời beer"],
+        ["toast", "🍻 Hô \"1-2-3 DÔ\""],
+        ["dongkhoi", "🍺 Đồng khởi cùng uống bia"],
+        ["pool", "🎱 Rủ đánh bida"],
+        ["karaoke", "🎤 Rủ hát karaoke"],
+        ["all_table", "🍻 Mời cả phòng vào bàn uống bia"]
+      ].forEach(([kind, label]) => addBtn(label, () => {
+        party.playerInteract(kind, other.id);
+        closeInteractionPanel();
+      }));
+    }
 
     Object.entries(SOCIALS).forEach(([kind, def]) => {
       if (kind === "highfive") return;
@@ -873,28 +1006,17 @@ function openInteractionPanel(target) {
       closeInteractionPanel();
       openInspector(other.id);
     });
-  } else if (target.type === "guest") {
-    const info = party.guestInfo(target.id);
-    if (!info) return;
-    el.interactionBadge.textContent = "🍻 Party Room";
-    el.interactionTargetName.textContent = `${info.name} (${info.role}) • ${info.doing}`;
-    const G = [
-      ["beer", "🍺 Mời beer"],
-      ["toast", "🍻 Hô \"1-2-3 DÔ\""],
-      ["dongkhoi", "🍺 Đồng khởi cùng uống bia"],
-      ["pool", "🎱 Rủ đánh bida"],
-      ["karaoke", "🎤 Rủ hát karaoke"],
-      ["all_table", "🍻 Mời cả phòng vào bàn uống bia"]
-    ];
-    G.forEach(([kind, label]) => addBtn(label, () => {
-      party.playerInteract(kind, target.id);
-      closeInteractionPanel();
-    }));
-    addBtn("👋 Chào sếp", () => {
-      myActor.waveTimer = 1.2;
-      showSpeech3D(me.id, `👋 Em chào ${info.name}!`, 2800);
-      setTimeout(() => showSpeech3D(target.id, `Chào ${me.name}! Vô làm vài ly nè 🍻`, 3000), 500);
-      closeInteractionPanel();
+  } else if (target.type === "elevator") {
+    const core = CORES.find((c) => c.id === target.id) || CORES[0];
+    el.interactionBadge.textContent = "🛗 Thang máy";
+    el.interactionTargetName.textContent = `Đang ở ${FLOORS[myActor.floor - 1].name} — chọn tầng muốn tới`;
+    FLOORS.forEach((info) => {
+      if (info.n === myActor.floor) return;
+      addBtn(`${info.icon} ${info.name} • ${info.title}`, () => {
+        lifesim.cancel(me.id);
+        state.clickTarget = [{ x: core.spot.x, z: core.spot.z, ride: info.n, core: core.id }];
+        closeInteractionPanel();
+      });
     });
   } else if (target.type === "seat") {
     el.interactionBadge.textContent = "🪑 Người ↔ Vật dụng";
@@ -942,14 +1064,14 @@ function openInteractionPanel(target) {
     if (poi && poi.pantry && target.id === "milktea") {
       addBtn("🎉 Mời cả phòng trà sữa", () => {
         showSpeech3D(me.id, "🧋 Trà sữa cho cả team, qua Pantry nào!", 3600, true);
-        state.members.forEach((m, i) => {
+        state.members.filter((m) => m.dept === me.dept).forEach((m, i) => {
           if (mp.isRemoteControlled(m.id)) return;
           const f = MILKTEA_FLAVORS[i % MILKTEA_FLAVORS.length];
           if (m.id !== me.id) lifesim.cancel(m.id);
           lifesim.queue(m.id, `milktea_${f.id}`);
           if (m.id !== me.id) lifesim.queue(m.id, "work_desk");
         });
-        updateTicker(`🧋 ${me.name} vừa bao trà sữa cả phòng MKT!`);
+        updateTicker(`🧋 ${me.name} vừa bao trà sữa cả phòng ${me.deptName || "MKT"}!`);
         closeInteractionPanel();
       });
     }
@@ -965,19 +1087,20 @@ function openInteractionPanel(target) {
       // đồ vật trong Pantry chỉ dùng các hành động life-sim ở trên
     } else if (target.id === "coffee") {
       addBtn("🎉 Pha mời cả phòng", () => {
-        state.members.forEach((m, i) => {
+        state.members.filter((m) => m.dept === me.dept).forEach((m, i) => {
           setTimeout(() => {
             setHoldingCoffee(m.id, true);
             state.actors[m.id].waveTimer = 1.0;
           }, i * 140);
         });
         showSpeech3D(me.id, "☕ Cà phê cho cả team IPL đây!!", 3600, true);
-        updateTicker(`☕ ${me.name} vừa pha cà phê tiếp năng lượng cho cả 8 thành viên!`);
+        updateTicker(`☕ ${me.name} vừa pha cà phê tiếp năng lượng cho cả phòng!`);
         closeInteractionPanel();
       });
     } else if (target.id === "chotech") {
       const ls = worldParts.livestream;
       addBtn("🪑 Ngồi ghế Host Live", () => {
+        setActorFloor(myActor, 4);
         myActor.x = 24.8;
         myActor.z = -6.2;
         myActor.rotY = 0;
@@ -1036,17 +1159,58 @@ function openInteractionPanel(target) {
   el.interactionPanel.setAttribute("aria-hidden", "false");
 }
 
+// Danh bạ chọn nhân vật: tìm kiếm + nhóm theo phòng ban (80+ người không còn dàn hàng ngang)
+const picker = { open: false, query: "" };
 function renderHudAvatars() {
-  el.hudAvatars.innerHTML = "";
+  const me = getMember(state.controlledId);
+  const cur = document.getElementById("pickerCurrent");
+  if (cur && me) {
+    cur.innerHTML = `<span class="mini-dot" style="background:${getStatusMeta(me.status).color}"></span><b>${escapeHtml(me.name)}</b><span class="pk-dept">${escapeHtml(me.deptShort || "MKT")}</span><span class="pk-caret">▾</span>`;
+  }
+  const box = el.hudAvatars;
+  if (!box || !picker.open) return;
+  const q = picker.query.trim().toLowerCase();
+  const groups = {};
   state.members.forEach((m) => {
-    const st = getStatusMeta(m.status);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "hud-avatar-btn" + (m.id === state.controlledId ? " active" : "");
-    btn.innerHTML = `<span class="mini-dot" style="background:${st.color}"></span><span>${escapeHtml(m.name)}</span>`;
-    btn.addEventListener("click", () => setControlledCharacter(m.id));
-    el.hudAvatars.appendChild(btn);
+    const hay = `${m.name} ${m.role} ${m.deptName || ""} ${m.deptShort || ""}`.toLowerCase();
+    if (q && !hay.includes(q)) return;
+    const key = m.deptName || "Phòng MKT";
+    (groups[key] = groups[key] || []).push(m);
   });
+  box.innerHTML = Object.entries(groups).map(([g, list]) => `
+    <div class="pk-group"><div class="pk-group-title">${escapeHtml(g)} <span>${list.length}</span></div>
+    ${list.map((m) => {
+      const a = state.actors[m.id];
+      const live = mp.isRemoteControlled(m.id);
+      return `<div class="pk-row${m.id === state.controlledId ? " active" : ""}" data-id="${m.id}">
+        <span class="mini-dot" style="background:${getStatusMeta(m.status).color}"></span>
+        <span class="pk-name">${escapeHtml(m.name)}<small>${escapeHtml(m.role)}</small></span>
+        <span class="pk-floor" title="Đang ở tầng ${a ? a.floor : ""}">T${a ? a.floor : "?"}</span>
+        ${live ? '<span class="pk-live" title="Có người đang điều khiển">🟢</span>' : ""}
+        <button type="button" class="pk-act" data-act="find" title="Bay camera tới người này">📍</button>
+        <button type="button" class="pk-act" data-act="play" title="Đóng vai người này">🎮</button>
+      </div>`;
+    }).join("")}</div>`).join("") || '<div class="pk-empty">Không tìm thấy ai</div>';
+}
+function focusMember(id) {
+  const a = state.actors[id];
+  if (!a) return;
+  if (state.cameraMode === "fpv") setCameraMode("orbit");
+  if (state.overview || a.floor !== state.viewFloor) showFloor(a.floor, { fly: false });
+  const base = floorBase(a.floor);
+  flyCamera(new THREE.Vector3(a.x + 4, base + 13, a.z + 15), new THREE.Vector3(a.x, base + 1, a.z), 0.8);
+  a.waveTimer = 1.2;
+  const m = getMember(id);
+  showSpeech3D(id, `👋 ${m.name} ở đây!`, 2200);
+}
+function setPickerOpen(open) {
+  picker.open = open;
+  document.getElementById("characterBar")?.classList.toggle("open", open);
+  if (open) {
+    renderHudAvatars();
+    const inp = document.getElementById("pickerSearch");
+    if (inp && !IS_COARSE) inp.focus();
+  }
 }
 
 function refreshMemberVisuals(memberId) {
@@ -1070,13 +1234,14 @@ function triggerStandup(broadcast = true) {
   showSpeech3D("tri", tri.standupReply, 5000, true);
   updateTicker("📢 Trí (Leader) đang gọi cả phòng đi ra giữa phòng họp nhanh!");
 
-  // Move non-player AI characters into a 3D huddle around center!
-  state.members.forEach((m, idx) => {
+  // Move non-player AI characters into a 3D huddle around center! (chỉ phòng MKT)
+  mktMembers().forEach((m, idx) => {
     const actor = state.actors[m.id];
     if (m.id !== state.controlledId && !mp.isRemoteControlled(m.id)) {
       lifesim.cancel(m.id);
       actor.seated = false;
-      actor.aiTarget = { x: m.standupPos.x, z: m.standupPos.z, rotY: m.standupPos.rotY, isStandup: true };
+      if (party.isGuest(m.id)) party.release(m.id, true);
+      actor.aiTarget = { x: m.standupPos.x, z: m.standupPos.z, rotY: m.standupPos.rotY, floor: 4, isStandup: true };
     }
     if (m.id !== "tri") {
       setTimeout(() => {
@@ -1088,10 +1253,10 @@ function triggerStandup(broadcast = true) {
 
   // Return to desks after standup finishes
   setTimeout(() => {
-    state.members.forEach((m) => {
+    mktMembers().forEach((m) => {
       const actor = state.actors[m.id];
       if (m.id !== state.controlledId && !mp.isRemoteControlled(m.id)) {
-        actor.aiTarget = { x: m.seat.x, z: m.seat.z, rotY: m.seat.rotY, sitOnArrive: true };
+        actor.aiTarget = { x: m.seat.x, z: m.seat.z, rotY: m.seat.rotY, floor: m.floor, sitOnArrive: true };
       }
     });
     state.standupActive = false;
@@ -1102,6 +1267,8 @@ function triggerStandup(broadcast = true) {
 
 // --- Movement & Smart Auto-Glide Collision Step ---
 function moveActorToward(actor, dx, dz, speed, dt) {
+  const fl = actor.floor || 4;
+  const hit = (x, z) => collidesWithObstacle(x, z, 0.28, fl);
   const len = Math.hypot(dx, dz);
   if (len < 0.001) return false;
   const nx = dx / len;
@@ -1115,15 +1282,15 @@ function moveActorToward(actor, dx, dz, speed, dt) {
   const nextX = actor.x + stepX;
   const nextZ = actor.z + stepZ;
 
-  if (!collidesWithObstacle(nextX, nextZ)) {
+  if (!hit(nextX, nextZ)) {
     actor.x = nextX;
     actor.z = nextZ;
     moved = true;
-  } else if (!collidesWithObstacle(nextX, actor.z)) {
+  } else if (!hit(nextX, actor.z)) {
     actor.x = nextX;
     actualDz = 0;
     moved = true;
-  } else if (!collidesWithObstacle(actor.x, nextZ)) {
+  } else if (!hit(actor.x, nextZ)) {
     actor.z = nextZ;
     actualDx = 0;
     moved = true;
@@ -1131,13 +1298,13 @@ function moveActorToward(actor, dx, dz, speed, dt) {
     // Auto-glide perpendicularly around desk edge so WASD NEVER feels stuck!
     const perpX = -nz * speed * dt;
     const perpZ = nx * speed * dt;
-    if (!collidesWithObstacle(actor.x + perpX, actor.z + perpZ)) {
+    if (!hit(actor.x + perpX, actor.z + perpZ)) {
       actor.x += perpX;
       actor.z += perpZ;
       actualDx = perpX;
       actualDz = perpZ;
       moved = true;
-    } else if (!collidesWithObstacle(actor.x - perpX, actor.z - perpZ)) {
+    } else if (!hit(actor.x - perpX, actor.z - perpZ)) {
       actor.x -= perpX;
       actor.z -= perpZ;
       actualDx = -perpX;
@@ -1191,15 +1358,25 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 
-  // 1. Check click on any 3D minifigure
-  const figRoots = state.members.map((m) => state.actors[m.id].fig.root).concat(party.figRoots());
+  // 0. Xem toàn tòa nhà: click vào tầng nào thì vào tầng đó
+  if (state.overview) {
+    const hitPlane = raycaster.intersectObjects(Object.values(floors).map((F) => F.plane), false);
+    if (hitPlane.length) {
+      const F = Object.values(floors).find((x) => x.plane === hitPlane[0].object);
+      if (F) showFloor(F.n);
+    }
+    return;
+  }
+
+  // 1. Check click on any 3D minifigure (chỉ người ở tầng đang xem)
+  const figRoots = [];
+  state.members.forEach((m) => {
+    const a = state.actors[m.id];
+    if (a.floor === state.viewFloor && a.fig.root.visible) figRoots.push(a.fig.root);
+  });
   const hitFigs = raycaster.intersectObjects(figRoots, true);
   if (hitFigs.length > 0 && hitFigs[0].object.userData.memberId) {
     const targetId = hitFigs[0].object.userData.memberId;
-    if (party.isGuest(targetId)) {
-      openInteractionPanel({ type: "guest", id: targetId });
-      return;
-    }
     if (targetId !== state.controlledId) {
       openInteractionPanel({ type: "member", id: targetId });
     } else {
@@ -1208,30 +1385,37 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     return;
   }
 
-  // 2. Check click on 3D POIs
-  const hitWorld = raycaster.intersectObjects(worldParts.world.children, true);
+  // 2. Check click on 3D POIs (đồ vật có poiId trong tầng đang xem)
+  const hitWorld = raycaster.intersectObjects(floors[state.viewFloor].group.children, true);
   if (hitWorld.length > 0) {
-    const poiId = hitWorld[0].object.userData.poiId;
+    let o = hitWorld[0].object;
+    while (o && !o.userData.poiId && o !== floors[state.viewFloor].group) o = o.parent;
+    const poiId = o && o.userData.poiId;
     if (poiId) {
       openInteractionPanel({ type: "poi", id: poiId });
       return;
     }
   }
 
-  // 3. In Orbit/Follow modes: click on floor -> Smart A* Click-to-Move!
+  // 3. In Orbit/Follow modes: click on floor -> A* click-to-move (tầng khác → tự đi thang máy)
   if (state.cameraMode !== "fpv") {
-    const hitFloor = raycaster.intersectObject(worldParts.floorPlane, false);
+    const vf = state.viewFloor;
+    const hitFloor = raycaster.intersectObject(floors[vf].plane, false);
     if (hitFloor.length > 0) {
       const pt = hitFloor[0].point;
-      const tx = Math.max(ROOM_BOUNDS.minX, Math.min(ROOM_BOUNDS.maxX, pt.x));
-      const tz = Math.max(ROOM_BOUNDS.minZ, Math.min(ROOM_BOUNDS.maxZ, pt.z));
-      if (!collidesWithObstacle(tx, tz, 0.26)) {
+      const tx = Math.max(NAV_BOUNDS.minX, Math.min(NAV_BOUNDS.maxX, pt.x));
+      const tz = Math.max(NAV_BOUNDS.minZ, Math.min(NAV_BOUNDS.maxZ, pt.z));
+      if (!collidesWithObstacle(tx, tz, 0.26, vf)) {
         const player = state.actors[state.controlledId];
         if (lifesim.isBusy(state.controlledId)) lifesim.cancel(state.controlledId);
         party.cancelPlayer();
-        state.clickTarget = buildWalkPath(player.x, player.z, tx, tz);
+        state.clickTarget = buildWalkPath(player.x, player.z, tx, tz, player.floor, vf);
+        floors[vf].group.add(worldParts.targetMarker);
         worldParts.targetMarker.position.set(tx, 0, tz);
         worldParts.targetMarker.visible = true;
+        if (player.floor !== vf) {
+          showSpeech3D(state.controlledId, `🛗 Đi thang máy xuống/lên tầng ${vf}!`, 2400);
+        }
       }
     }
   }
@@ -1253,10 +1437,10 @@ window.addEventListener("keydown", (e) => {
   if (isTyping) return;
 
   const k = e.key.toLowerCase();
-  const roomKeys = { "0": "overview", "1": "pantry", "2": "main", "3": "chotech", "4": "party" };
-  if (roomKeys[e.key] && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (/^[0-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
-    goToRoom(roomKeys[e.key]);
+    if (e.key === "0") showBuilding();
+    else showFloor(Number(e.key));
     return;
   }
   if (e.shiftKey && state.cameraMode === "orbit" && ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
@@ -1454,7 +1638,7 @@ function closeModal() {
 }
 
 function getTeamCompletion(teamKey) {
-  const list = teamKey === "all" ? state.members : state.members.filter((m) => m.team === teamKey);
+  const list = teamKey === "all" ? mktMembers() : mktMembers().filter((m) => m.team === teamKey);
   let total = 0, done = 0;
   list.forEach((m) => {
     total += m.tasks.length;
@@ -1486,7 +1670,7 @@ function openPoiModal(poiId) {
         `).join("")}
       </div>
       <div class="list-stack">
-        ${state.members.map((m) => {
+        ${mktMembers().map((m) => {
           const st = getStatusMeta(m.status);
           const done = m.tasks.filter((t) => t.done).length;
           return `<div class="stack-item"><div><strong>${escapeHtml(m.name)}</strong> <span style="color:#51637e;">(${escapeHtml(m.role)}) — ${escapeHtml(m.statusMessage)}</span></div><span class="badge-soft"><span class="roster-status-mini" style="background:${st.color};"></span>${done}/${m.tasks.length} task</span></div>`;
@@ -1498,7 +1682,11 @@ function openPoiModal(poiId) {
     `;
     el.modalBody.querySelector("#btnResetAll").addEventListener("click", () => {
       localStorage.removeItem(STORAGE_KEY);
-      state.members = deepClone(DEFAULT_MEMBERS);
+      const fresh = deepClone(ALL_MEMBERS);
+      state.members.forEach((m) => {
+        const d = fresh.find((x) => x.id === m.id);
+        if (d) { m.status = d.status; m.statusMessage = d.statusMessage; m.tasks = d.tasks; }
+      });
       state.members.forEach((m) => refreshMemberVisuals(m.id));
       renderHudAvatars();
       if (state.inspectedId) renderDrawer();
@@ -1531,10 +1719,10 @@ function openPoiModal(poiId) {
     el.modalBody.querySelectorAll(".bot-prompt-btn").forEach((b) => {
       b.addEventListener("click", () => {
         if (b.dataset.bot === "summary") {
-          out.textContent = state.members.map((m) => `• ${m.name} (${m.role}): ${m.statusMessage}`).join("\n");
+          out.textContent = mktMembers().map((m) => `• ${m.name} (${m.role}): ${m.statusMessage}`).join("\n");
         } else if (b.dataset.bot === "cheer") {
           closeModal();
-          state.members.forEach((m, i) => setTimeout(() => triggerReaction3D(m.id, "🔥", "IPL Bot cổ vũ", false), i * 160));
+          mktMembers().forEach((m, i) => setTimeout(() => triggerReaction3D(m.id, "🔥", "IPL Bot cổ vũ", false), i * 160));
         } else {
           out.textContent = "💡 Gợi ý: Chinh quay clip 30s giới thiệu phòng MKT 3D này đăng TikTok tuyển dụng, Thảo & Mai viết bài blog văn hóa IPL!";
         }
@@ -1586,11 +1774,11 @@ function openPoiModal(poiId) {
     el.modalBody.querySelector("#btnWalkToLive").addEventListener("click", () => {
       closeModal();
       const player = state.actors[state.controlledId];
-      state.clickTarget = buildWalkPath(player.x, player.z, 25.0, -6.2);
+      state.clickTarget = buildWalkPath(player.x, player.z, 25.0, -6.2, player.floor, 4);
+      floors[4].group.add(worldParts.targetMarker);
       worldParts.targetMarker.position.set(25.0, 0, -6.2);
       worldParts.targetMarker.visible = true;
-      if (state.cameraMode !== "orbit") setCameraMode("orbit");
-      flyCamera(STUDIO_CAM_POS, STUDIO_CAM_TARGET);
+      goToRoom("chotech");
       showSpeech3D(state.controlledId, "🎙️ Qua Chợ Tech Studio lên sóng ngay!", 3600);
       updateTicker(`🎬 ${me.name} đang đi qua cổng vào Chợ Tech Studio livestream!`);
     });
@@ -1661,21 +1849,46 @@ function openCloudModal() {
   });
 }
 
-// --- Team Filter Spotlight ---
+// --- Lọc theo phòng ban: làm mờ nhãn người không thuộc nhóm ---
+function renderDeptFilters() {
+  el.teamFilters.innerHTML = DEPT_GROUPS.map((g) => {
+    const n = state.members.filter((m) => g.match(m)).length;
+    return `<button class="filter-pill${g.id === state.activeFilter ? " active" : ""}" data-team="${g.id}"><span class="pill-dot" style="background:${g.color}"></span> ${escapeHtml(g.label)} <span class="pill-count">${n}</span></button>`;
+  }).join("");
+  el.teamFilters.querySelectorAll(".filter-pill").forEach((p) => {
+    p.addEventListener("click", () => setTeamFilter(p.dataset.team));
+  });
+}
 function setTeamFilter(team) {
   state.activeFilter = team;
+  const g = DEPT_GROUPS.find((x) => x.id === team) || DEPT_GROUPS[0];
   el.teamFilters.querySelectorAll(".filter-pill").forEach((p) => p.classList.toggle("active", p.dataset.team === team));
   state.members.forEach((m) => {
-    const actor = state.actors[m.id];
-    const dimmed = team !== "all" && m.team !== team;
-    actor.fig.labelDiv.classList.toggle("dimmed", dimmed);
+    state.actors[m.id].fig.labelDiv.classList.toggle("dimmed", !g.match(m));
   });
 }
 
 // --- Bind UI Events ---
 function bindUiEvents() {
-  el.teamFilters.querySelectorAll(".filter-pill").forEach((p) => {
-    p.addEventListener("click", () => setTeamFilter(p.dataset.team));
+  renderDeptFilters();
+  const pickerBtn = document.getElementById("pickerCurrent");
+  pickerBtn?.addEventListener("click", () => setPickerOpen(!picker.open));
+  document.getElementById("pickerSearch")?.addEventListener("input", (e) => {
+    picker.query = e.target.value;
+    renderHudAvatars();
+  });
+  el.hudAvatars.addEventListener("click", (e) => {
+    const row = e.target.closest(".pk-row");
+    if (!row) return;
+    const act = e.target.closest(".pk-act")?.dataset.act || "play";
+    if (act === "find") focusMember(row.dataset.id);
+    else {
+      setControlledCharacter(row.dataset.id);
+      setPickerOpen(false);
+    }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (picker.open && !e.target.closest("#characterBar")) setPickerOpen(false);
   });
 
   el.btnCloud.addEventListener("click", openCloudModal);
@@ -1707,9 +1920,6 @@ function bindUiEvents() {
   el.btnCamFpv.addEventListener("click", () => setCameraMode(state.cameraMode === "fpv" ? "orbit" : "fpv"));
   el.btnExitFpv.addEventListener("click", () => setCameraMode("orbit"));
 
-  document.querySelectorAll(".cam-room[data-room]").forEach((b) => {
-    b.addEventListener("click", () => goToRoom(b.dataset.room));
-  });
   [el.btnCamOrbit, el.btnCamFollow, el.btnCamFpv, el.btnReturnSeat].forEach((b) => b.addEventListener("click", closeCamMenuOnMobile));
 
   const btnCamMenu = document.getElementById("btnCamMenu");
@@ -1773,6 +1983,7 @@ function bindUiEvents() {
     const a = state.actors[state.controlledId];
     if (!m || !a) return;
     lifesim.cancel(m.id);
+    setActorFloor(a, m.floor || 4);
     a.x = m.seat.x;
     a.z = m.seat.z;
     a.rotY = m.seat.rotY;
@@ -1879,19 +2090,24 @@ const camRight = new THREE.Vector3();
 const _followTmp = new THREE.Vector3();
 const _upVec = new THREE.Vector3(0, 1, 0);
 let roomHighlightTimer = 0;
+let proxTimer = 0;
+let floorUiTimer = 0;
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   const elapsed = clock.getElapsedTime();
 
-  // 1. Animate Cute IPL Robot Waving & Studio Camera REC Blink
-  worldParts.robot.waveArm.rotation.z = 0.55 + Math.sin(elapsed * 4.5) * 0.35;
-  worldParts.robot.group.position.y = Math.sin(elapsed * 2.4) * 0.04;
-  if (worldParts.studioCam) {
-    worldParts.studioCam.recLightMat.emissiveIntensity = worldParts.studioCam.isRecording
-      ? (Math.sin(elapsed * 8) > 0 ? 1.8 : 0.25)
-      : 0.12;
+  const vis4 = floors[4].group.visible;
+  // 1. Robot IPL vẫy tay & đèn REC (chỉ khi tầng 4 đang hiển thị)
+  if (vis4) {
+    worldParts.robot.waveArm.rotation.z = 0.55 + Math.sin(elapsed * 4.5) * 0.35;
+    worldParts.robot.group.position.y = Math.sin(elapsed * 2.4) * 0.04;
+    if (worldParts.studioCam) {
+      worldParts.studioCam.recLightMat.emissiveIntensity = worldParts.studioCam.isRecording
+        ? (Math.sin(elapsed * 8) > 0 ? 1.8 : 0.25)
+        : 0.12;
+    }
   }
 
   // 2. Pulse Click-to-Move Marker
@@ -1900,7 +2116,7 @@ function animate() {
     worldParts.targetMarker.scale.set(s, 1, s);
   }
 
-  // 3. Controlled Player Movement (Camera-Relative WASD or Click-to-Move)
+  // 3. Controlled Player Movement (Camera-Relative WASD or Click-to-Move, có thang máy)
   const player = state.actors[state.controlledId];
   if (player) {
     player.moving = false;
@@ -1917,11 +2133,12 @@ function animate() {
       joySpeed = Math.min(1, Math.hypot(inX, inZ) * 1.15);
     }
 
-    if (inX !== 0 || inZ !== 0) {
+    if (player.rideT > 0) {
+      stepPath(player, state.clickTarget || [], 6.6, dt);
+    } else if (inX !== 0 || inZ !== 0) {
       let moveX = 0;
       let moveZ = 0;
       if (state.cameraMode === "fpv") {
-        // In FPV: W/S walks straight where your eyes look, A/D strafes left/right!
         const fwdX = Math.sin(state.fpvYaw);
         const fwdZ = Math.cos(state.fpvYaw);
         const rightX = -Math.cos(state.fpvYaw);
@@ -1940,104 +2157,108 @@ function animate() {
       if (state.cameraMode === "fpv") player.rotY = state.fpvYaw;
       mp.publishPose({ x: player.x, z: player.z, rotY: player.rotY, seated: player.seated, moving: player.moving });
     } else if (Array.isArray(state.clickTarget) && state.clickTarget.length > 0) {
-      const wp = state.clickTarget[0];
-      const dx = wp.x - player.x;
-      const dz = wp.z - player.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 0.32) {
-        state.clickTarget.shift();
-        if (state.clickTarget.length === 0) {
-          state.clickTarget = null;
-          worldParts.targetMarker.visible = false;
-          mp.publishPose({ x: player.x, z: player.z, rotY: player.rotY, seated: false, moving: false }, true);
-        }
+      const r = stepPath(player, state.clickTarget, 6.6, dt);
+      if (r === "arrived" || !state.clickTarget.length) {
+        state.clickTarget = null;
+        worldParts.targetMarker.visible = false;
+        mp.publishPose({ x: player.x, z: player.z, rotY: player.rotY, seated: false, moving: false }, true);
       } else {
-        const moved = moveActorToward(player, dx, dz, 6.6, dt);
-        if (!moved) {
-          state.clickTarget = null;
-          worldParts.targetMarker.visible = false;
-        } else {
-          mp.publishPose({ x: player.x, z: player.z, rotY: player.rotY, seated: false, moving: true });
+        mp.publishPose({ x: player.x, z: player.z, rotY: player.rotY, seated: false, moving: player.moving });
+      }
+    }
+
+    // Người / đồ vật / thang máy gần nhất CÙNG TẦNG
+    proxTimer -= dt;
+    if (proxTimer <= 0) {
+      proxTimer = 0.12;
+      let best = null;
+      let bestDist = Infinity;
+      const pf = player.floor;
+      for (let i = 0; i < state.members.length; i++) {
+        const m = state.members[i];
+        if (m.id === state.controlledId) continue;
+        const other = state.actors[m.id];
+        if (other.floor !== pf || other.rideT > 0) continue;
+        const d = Math.hypot(other.x - player.x, other.z - player.z);
+        if (d < 2.8 && d < bestDist) {
+          bestDist = d;
+          best = { type: "member", id: m.id, label: `Tương tác với ${m.name} (${m.role}${m.deptShort ? ` • ${m.deptShort}` : ""})` };
         }
       }
-    }
-
-    // Check Proximity to Teammates, 3D POIs, and Your Desk Seat!
-    let best = null;
-    let bestDist = Infinity;
-
-    state.members.forEach((m) => {
-      if (m.id === state.controlledId) return;
-      const other = state.actors[m.id];
-      const d = Math.hypot(other.x - player.x, other.z - player.z);
-      if (d < 2.8 && d < bestDist) {
-        bestDist = d;
-        best = { type: "member", id: m.id, label: `Tương tác với ${m.name} (${m.role})` };
+      for (let i = 0; i < POIS_3D.length; i++) {
+        const poi = POIS_3D[i];
+        if (poi.floor !== pf) continue;
+        const d = Math.hypot(poi.x - player.x, poi.z - player.z);
+        if (d < poi.radius && d < bestDist) {
+          bestDist = d;
+          best = { type: "poi", id: poi.id, label: `Tương tác: ${poi.label}` };
+        }
       }
-    });
+      CORES.forEach((c) => {
+        const d = Math.hypot(c.spot.x - player.x, c.spot.z - player.z);
+        if (d < 2.6 && d < bestDist) {
+          bestDist = d;
+          best = { type: "elevator", id: c.id, label: "🛗 Đi thang máy sang tầng khác" };
+        }
+      });
 
-    party.guestIds.forEach((gid) => {
-      const g = party.guestPos(gid);
-      const d = Math.hypot(g.x - player.x, g.z - player.z);
-      if (d < 2.6 && d < bestDist) {
-        const info = party.guestInfo(gid);
-        bestDist = d;
-        best = { type: "guest", id: gid, label: `Tương tác với ${info.name} (${info.role})` };
+      const myMember = getMember(state.controlledId);
+      if (!best && myMember && pf === (myMember.floor || 4)) {
+        const dSeat = Math.hypot(myMember.seat.x - player.x, myMember.seat.z - player.z);
+        if (dSeat < 2.0) {
+          best = {
+            type: "seat",
+            id: myMember.id,
+            x: myMember.seat.x,
+            z: myMember.seat.z,
+            rotY: myMember.seat.rotY,
+            label: `Bàn làm việc của ${myMember.name}`
+          };
+        }
       }
-    });
 
-    POIS_3D.forEach((poi) => {
-      const d = Math.hypot(poi.x - player.x, poi.z - player.z);
-      if (d < poi.radius && d < bestDist) {
-        bestDist = d;
-        best = { type: "poi", id: poi.id, label: `Tương tác: ${poi.label}` };
+      state.nearestTarget = best;
+      if (best && !state.activeInteraction) {
+        if (el.proximityText.textContent !== best.label) el.proximityText.textContent = best.label;
+        el.proximityPrompt.classList.add("visible");
+        el.proximityPrompt.setAttribute("aria-hidden", "false");
+      } else {
+        el.proximityPrompt.classList.remove("visible");
+        el.proximityPrompt.setAttribute("aria-hidden", "true");
       }
-    });
-
-    const myMember = getMember(state.controlledId);
-    if (!best && myMember) {
-      const dSeat = Math.hypot(myMember.seat.x - player.x, myMember.seat.z - player.z);
-      if (dSeat < 2.0) {
-        best = {
-          type: "seat",
-          id: myMember.id,
-          x: myMember.seat.x,
-          z: myMember.seat.z,
-          rotY: myMember.seat.rotY,
-          label: `Bàn làm việc của ${myMember.name}`
-        };
-      }
-    }
-
-    state.nearestTarget = best;
-    if (best && !state.activeInteraction) {
-      el.proximityText.textContent = best.label;
-      el.proximityPrompt.classList.add("visible");
-      el.proximityPrompt.setAttribute("aria-hidden", "false");
-    } else {
-      el.proximityPrompt.classList.remove("visible");
-      el.proximityPrompt.setAttribute("aria-hidden", "true");
     }
   }
 
-  // 3b. Pantry appliance animations + Life-sim (nhu cầu, hàng đợi hành động, tự chủ)
+  // 3b. Pantry/Party + Life-sim + cập nhật vật thể động của các tầng đang hiển thị
   pantryParts.update(dt, elapsed);
   lifesim.update(dt, elapsed);
-  partyParts.update(dt, elapsed);
+  if (floors[PARTY_FLOOR].group.visible) partyParts.update(dt, elapsed);
   party.update(dt, elapsed);
+  for (let n = 1; n <= 6; n++) {
+    const F = floors[n];
+    if (!F.group.visible) continue;
+    for (let i = 0; i < F.updates.length; i++) F.updates[i](dt, elapsed, floorCtx);
+  }
   drawerRefreshTimer -= dt;
   if (state.inspectedId && drawerRefreshTimer <= 0) {
     drawerRefreshTimer = 1.0;
     lifesim.renderDrawerCard(document.getElementById("drawerLifeCard"), state.inspectedId);
   }
 
-  // 4. Update All 8 Actors (Remote Sync Interpolation, AI Wandering, Articulated 3D Animation)
-  state.members.forEach((m) => {
+  // 4. Cập nhật toàn bộ nhân vật (đồng bộ mạng, AI tự đi, hoạt ảnh). Người ở tầng ẩn: chỉ tính logic, bỏ hoạt ảnh.
+  const ms = state.members;
+  for (let i = 0; i < ms.length; i++) {
+    const m = ms[i];
     const actor = state.actors[m.id];
+    if (party.isGuest(m.id)) continue; // khách Party Room do party.js điều khiển + hoạt ảnh
 
-    // Remote Multiplayer Interpolation
     if (m.id !== state.controlledId && mp.isRemoteControlled(m.id) && actor.remoteTarget) {
       const rt = actor.remoteTarget;
+      if (rt.floor && rt.floor !== actor.floor) {
+        setActorFloor(actor, rt.floor);
+        actor.x = rt.x;
+        actor.z = rt.z;
+      }
       actor.x += (rt.x - actor.x) * Math.min(1, dt * 10);
       actor.z += (rt.z - actor.z) * Math.min(1, dt * 10);
       actor.rotY = angleLerp(actor.rotY, rt.rotY, Math.min(1, dt * 10));
@@ -2046,76 +2267,65 @@ function animate() {
       actor.anim = rt.anim || null;
       if ((rt.held || "") !== (actor.heldItem || "")) lifesim.setHeld(m.id, rt.held || null);
     } else if (m.id !== state.controlledId && lifesim.isBusy(m.id)) {
-      // Life-sim đang điều khiển nhân vật này (đi tới đồ vật / đang làm / đang trò chuyện)
+      // Life-sim đang điều khiển (đi tới đồ vật / đang làm / trò chuyện / đi thang máy)
     } else if (m.id !== state.controlledId) {
-      // Autonomous AI Behavior with smart corridor waypoints
       actor.moving = false;
       if (actor.aiTarget) {
-        if (!actor.aiTarget.waypoints) {
-          actor.aiTarget.waypoints = buildWalkPath(actor.x, actor.z, actor.aiTarget.x, actor.aiTarget.z);
-        }
-        const wp = actor.aiTarget.waypoints[0];
-        if (!wp) {
-          if (typeof actor.aiTarget.rotY === "number") {
-            actor.rotY = angleLerp(actor.rotY, actor.aiTarget.rotY, Math.min(1, dt * 8));
-          }
-          if (actor.aiTarget.sitOnArrive) {
+        const t = actor.aiTarget;
+        if (!t.waypoints) t.waypoints = buildWalkPath(actor.x, actor.z, t.x, t.z, actor.floor, t.floor || actor.floor);
+        const r = stepPath(actor, t.waypoints, 3.0, dt);
+        if (r === "arrived") {
+          if (typeof t.rotY === "number") actor.rotY = angleLerp(actor.rotY, t.rotY, Math.min(1, dt * 8));
+          if (t.sitOnArrive) {
+            if (actor.floor !== (m.floor || 4)) setActorFloor(actor, m.floor || 4);
             actor.x = m.seat.x;
             actor.z = m.seat.z;
             actor.rotY = m.seat.rotY;
             actor.seated = true;
           }
-          if (!actor.aiTarget.isStandup) {
+          if (!t.isStandup) {
             actor.aiTarget = null;
             actor.aiPause = 6 + Math.random() * 8;
-          }
-        } else {
-          const dx = wp.x - actor.x;
-          const dz = wp.z - actor.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < 0.3) {
-            actor.aiTarget.waypoints.shift();
-          } else {
-            const ok = moveActorToward(actor, dx, dz, 3.0, dt);
-            if (!ok) {
-              actor.aiTarget.waypoints.shift();
-            }
           }
         }
       } else if (state.aiEnabled && !state.standupActive) {
         actor.aiPause -= dt;
         if (actor.aiPause <= 0) {
-          // Ưu tiên nhu cầu life-sim (khát → cây nước/trà sữa, đói → tủ lạnh/lò vi sóng, buồn → rủ đồng nghiệp nói chuyện...)
+          const home = m.floor || 4;
           if (lifesim.autonomyPick(m.id)) {
             actor.aiPause = 5 + Math.random() * 6;
+          } else if (actor.floor !== home) {
+            actor.seated = false;
+            actor.aiTarget = { x: m.seat.x, z: m.seat.z, rotY: m.seat.rotY, floor: home, sitOnArrive: true };
           } else if (Math.random() < 0.55) {
-            const msg = m.liveBubbles[Math.floor(Math.random() * m.liveBubbles.length)];
-            showSpeech3D(m.id, msg, 3600);
+            if (actor.floor === state.viewFloor && !state.overview) {
+              const msg = m.liveBubbles[Math.floor(Math.random() * m.liveBubbles.length)];
+              showSpeech3D(m.id, msg, 3600);
+            }
             actor.aiPause = 7 + Math.random() * 7;
           } else if (actor.seated) {
-            const spots = [
-              { x: 0.0, z: -2.6 },
-              { x: -4.8, z: -2.6 },
-              { x: 4.8, z: -2.6 },
-              { x: 0.0, z: 2.0 },
-              { x: 5.5, z: 10.2 },
-              { x: -9.5, z: -2.6 },
-              { x: 10.5, z: -2.6 }
-            ];
-            const pick = spots[Math.floor(Math.random() * spots.length)];
-            actor.seated = false;
-            actor.aiTarget = { x: pick.x, z: pick.z };
+            // Đi dạo trong phòng của mình (hoặc ra hành lang)
+            const room = ROOM_BY_ID[m.dept] || ROOM_BY_ID.mkt;
+            const pick = Math.random() < 0.25
+              ? nav.randomFree(home, room.x1 + 1, room.x2 - 1, 13.8, 16)
+              : nav.randomFree(home, room.x1 + 1, room.x2 - 1, room.z1 + 1, room.z2 - 1);
+            if (pick) {
+              actor.seated = false;
+              actor.aiTarget = { x: pick.x, z: pick.z, floor: home };
+            } else {
+              actor.aiPause = 4;
+            }
           } else {
-            actor.aiTarget = { x: m.seat.x, z: m.seat.z, rotY: m.seat.rotY, sitOnArrive: true };
+            actor.aiTarget = { x: m.seat.x, z: m.seat.z, rotY: m.seat.rotY, floor: home, sitOnArrive: true };
           }
         }
       }
     }
 
-    // Apply Transform & LEGO Articulated Animations
     const { root, body, leftLegPivot, rightLegPivot, leftArmPivot, rightArmPivot, selectionRing } = actor.fig;
     root.position.set(actor.x, 0, actor.z);
     root.rotation.y = actor.rotY;
+    if (!floors[actor.floor].group.visible || !root.visible) continue; // tầng ẩn → không tốn công hoạt ảnh
 
     if (m.id === state.controlledId) {
       selectionRing.rotation.z = elapsed * 1.4;
@@ -2142,7 +2352,6 @@ function animate() {
       body.position.y = 0.12;
       leftLegPivot.rotation.x = -1.35;
       rightLegPivot.rotation.x = -1.35;
-      // Subtle typing motion
       leftArmPivot.rotation.x = -1.05 + Math.sin(elapsed * 6 + actor.walkPhase) * 0.08;
       rightArmPivot.rotation.x = -1.05 + Math.cos(elapsed * 6.5 + actor.walkPhase) * 0.08;
       rightArmPivot.rotation.z = 0;
@@ -2154,19 +2363,17 @@ function animate() {
       rightArmPivot.rotation.x *= 0.85;
       rightArmPivot.rotation.z = 0;
     }
-    // Hold item steadily forward when holding coffee / trà sữa / hộp cơm...
     if (actor.holdingCoffee && actor.waveTimer <= 0 && !actor.anim) {
       rightArmPivot.rotation.x = -1.15;
     }
-    // Hoạt ảnh hành động life-sim (uống, ăn, nấu, nghỉ, trò chuyện, nhảy...)
     applyActionAnim(actor, elapsed);
-  });
+  }
 
   // 5. Camera Modes: Follow OR First-Person View (FPV) OR Orbit 360°
   if (state.cameraMode === "fpv" && player) {
     player.rotY = state.fpvYaw;
     const bob = player.moving ? Math.abs(Math.sin(player.walkPhase)) * 0.09 : 0;
-    const eyeY = (player.seated ? 1.72 : 1.92) + bob;
+    const eyeY = floorBase(player.floor) + (player.seated ? 1.72 : 1.92) + bob;
     const lookX = Math.sin(state.fpvYaw) * Math.cos(state.fpvPitch);
     const lookY = Math.sin(state.fpvPitch);
     const lookZ = Math.cos(state.fpvYaw) * Math.cos(state.fpvPitch);
@@ -2175,11 +2382,12 @@ function animate() {
     camera.lookAt(player.x + lookX * 6, eyeY + lookY * 6, player.z + lookZ * 6);
   } else if (state.cameraMode === "follow" && player) {
     // Bám theo nhưng GIỮ góc xoay/zoom người dùng chọn: dời cả camera lẫn tâm theo nhân vật
+    const fb = floorBase(player.floor) + 1.0;
     if (camFly.active) {
-      camFly.toTgt.set(player.x, 1.0, player.z);
+      camFly.toTgt.set(player.x, fb, player.z);
       stepCameraFly(dt);
     } else {
-      _followTmp.set(player.x, 1.0, player.z).sub(controls.target).multiplyScalar(Math.min(1, dt * 6));
+      _followTmp.set(player.x, fb, player.z).sub(controls.target).multiplyScalar(Math.min(1, dt * 6));
       controls.target.add(_followTmp);
       camera.position.add(_followTmp);
     }
@@ -2210,15 +2418,46 @@ function animate() {
   roomHighlightTimer -= dt;
   if (roomHighlightTimer <= 0) {
     roomHighlightTimer = 0.3;
-    const room = currentRoomOf(controls.target.x);
-    const overview = camera.position.distanceTo(controls.target) > 80;
-    document.querySelectorAll(".cam-room[data-room]").forEach((b) => {
-      b.classList.toggle("here", overview ? b.dataset.room === "overview" : b.dataset.room === room);
+    const room = state.overview ? null : roomAt(state.viewFloor, controls.target.x, controls.target.z);
+    document.querySelectorAll("#roomList [data-room]").forEach((b) => {
+      b.classList.toggle("here", Boolean(room) && b.dataset.room === room.id);
     });
+    // Nhãn tên: camera xa → thu gọn (chỉ tên), đỡ rối mắt khi cả tầng 20–30 người
+    const far = camera.position.distanceTo(controls.target) > 52;
+    if (far !== state.labelsFar) {
+      state.labelsFar = far;
+      el.canvasStage.classList.toggle("labels-far", far);
+    }
+    floorUiTimer -= 0.3;
+    if (floorUiTimer <= 0) { floorUiTimer = 2; renderFloorUi(); }
   }
 
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
+}
+
+// Mồi sinh hoạt ban đầu: vài người lên Party Room, vài người chơi thể thao (đi thang máy thật)
+function seedLife() {
+  const others = state.members.filter((m) => m.dept !== "mkt" && m.id !== state.controlledId);
+  const shuffled = others.slice().sort(() => Math.random() - 0.5);
+  const party5 = ROOM_BY_ID.party;
+  shuffled.slice(0, 6).forEach((m) => {
+    const a = state.actors[m.id];
+    const p = nav.randomFree(PARTY_FLOOR, party5.x1 + 2, party5.x2 - 2, party5.z1 + 2, party5.z2 - 2);
+    if (!p) return;
+    setActorFloor(a, PARTY_FLOOR);
+    a.x = p.x;
+    a.z = p.z;
+    a.seated = false;
+    party.adopt(m.id, 60 + Math.random() * 90);
+  });
+  const acts = ["sport_football", "sport_football", "sport_football", "sport_football", "sport_badminton", "sport_badminton", "sport_pickle", "sport_pickle", "sport_chess", "sport_chess", "gym_run", "gym_lift", "rooftop_view", "meet_small", "meet_small", "meet_big", "meet_big", "meet_big"];
+  shuffled.slice(6, 6 + acts.length).forEach((m, i) => {
+    setTimeout(() => {
+      if (m.id === state.controlledId || party.isGuest(m.id) || mp.isRemoteControlled(m.id)) return;
+      if (ACTIVITIES[acts[i]]) lifesim.queue(m.id, acts[i]);
+    }, 1500 + i * 700);
+  });
 }
 
 // --- Boot Application ---
@@ -2229,11 +2468,17 @@ if (IS_SMALL()) {
   const np = document.getElementById("needsPanel");
   const nt = document.getElementById("needsToggle");
   if (np && nt && !np.classList.contains("collapsed")) nt.click();
-  camera.position.set(4.0, 46.0, 50.0);
-  controls.target.set(1.0, 0.8, 0.5);
+  camera.position.set(4.0, 46.0 + floorBase(4), 50.0);
+  controls.target.set(1.0, 0.8 + floorBase(4), 0.5);
+}
+showFloor(4, { fly: false });
+if (!IS_SMALL()) {
+  camera.position.copy(DEFAULT_CAM_POS).setY(DEFAULT_CAM_POS.y + floorBase(4));
+  controls.target.copy(DEFAULT_CAM_TARGET).setY(DEFAULT_CAM_TARGET.y + floorBase(4));
 }
 renderHudAvatars();
 setControlledCharacter("tri");
+seedLife();
 mp.start();
 animate();
 
