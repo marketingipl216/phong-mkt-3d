@@ -3,7 +3,8 @@
 // có điểm quan hệ, và "tự chủ" cho nhân vật không ai điều khiển.
 // Thiết kế nguyên bản cho phòng MKT IPL; không dùng tài sản của game nào khác.
 import * as THREE from "three";
-import { PANTRY } from "./data.js";
+import { PANTRY, POIS_3D } from "./data.js";
+import { SPOT_LISTS, WATER_SPOT, COFFEE_SPOT } from "./org.js";
 
 const LS_KEY = "ipl_mkt_lifesim_v1";
 const P = PANTRY;
@@ -110,6 +111,35 @@ MILKTEA_FLAVORS.forEach((f) => {
   };
 });
 
+// ===== Hoạt động mới của tòa nhà (thể thao, họp, sân thượng, góc nước mỗi tầng...) =====
+Object.assign(ACTIVITIES, {
+  floor_water: { poi: "water_f", dynamicFloor: true, label: "Uống nước ở góc hành lang", icon: "🚰", approach: spot(WATER_SPOT.x, 15.0, 0), dur: 4, anim: "drink", effects: { thirst: 42 }, bubble: "🚰 Uống ly nước cho mát!" },
+  floor_coffee: { poi: "water_f", dynamicFloor: true, label: "Pha cà phê hành lang", icon: "☕", approach: spot(COFFEE_SPOT.x, 15.0, 0), dur: 5, anim: "make", effects: { energy: 28, thirst: 6 }, hold: "coffee", bubble: "☕ Một ly cà phê cho tỉnh táo!" },
+  sport_football: { poi: "football", spots: "football", label: "Đá bóng", icon: "⚽", dur: 28, anim: "kick", effects: { fun: 34, energy: -10, social: 14 }, bubble: "⚽ Chuyền đây chuyền đây!", ticker: "⚽ {n} đang đá bóng ở phòng Sports" },
+  sport_pickle: { poi: "pickle", spots: "pickle", label: "Chơi Pickleball", icon: "🏓", dur: 24, anim: "swing", effects: { fun: 30, energy: -8, social: 10 }, hold: "paddle", clearHeldEnd: true, bubble: "🏓 Pickleball nào!", ticker: "🏓 {n} đang chơi pickleball" },
+  sport_badminton: { poi: "badminton", spots: "badminton", label: "Đánh cầu lông", icon: "🏸", dur: 24, anim: "swing", effects: { fun: 30, energy: -9, social: 10 }, hold: "racket", clearHeldEnd: true, bubble: "🏸 Đập cầu nè!", ticker: "🏸 {n} đang đánh cầu lông" },
+  sport_chess: { poi: "chess", spots: "chess", label: "Đánh cờ", icon: "♟️", dur: 26, anim: "think", effects: { fun: 24, social: 14 }, bubble: "♟️ Chiếu tướng nha!", ticker: "♟️ {n} đang đánh cờ ở góc cờ" },
+  gym_run: { poi: "gym", spots: "gymRun", label: "Chạy bộ máy", icon: "🏃", dur: 20, anim: "run", effects: { fun: 16, energy: -12 }, bubble: "🏃 Đốt mỡ thôi!" },
+  gym_lift: { poi: "gym", spots: "gymLift", label: "Tập tạ", icon: "🏋️", dur: 18, anim: "lift", effects: { fun: 18, energy: -10 }, bubble: "🏋️ Thêm 1 hiệp nữa!" },
+  rooftop_view: { poi: "rooftop", spots: "rooftop", label: "Ngắm cảnh hóng gió", icon: "🌤️", dur: 14, anim: "stretch", effects: { fun: 22, energy: 14 }, bubble: "🌤️ Gió mát quá!", ticker: "🌤️ {n} lên sân thượng hóng gió" },
+  rooftop_bench: { poi: "rooftop", spots: "rooftopBench", label: "Ngồi ghế đá thư giãn", icon: "🪑", dur: 14, anim: "phone", effects: { fun: 16, energy: 18 } },
+  tgd_glass: { poi: "tgd_glass", spots: "tgdGlass", label: "Nhìn xuống sảnh iCare", icon: "🪟", dur: 10, anim: "watch", effects: { fun: 8 }, bubble: "🪟 Sảnh iCare hôm nay đông khách ghê!" },
+  cleanroom_work: { poi: "cleanroom", spots: "cleanroom", label: "Mở ổ cứng trong phòng sạch", icon: "🧪", dur: 18, anim: "make", effects: { energy: -6 }, work: 12, bubble: "🧪 Mở đầu từ ổ cứng cẩn thận..." },
+  netrack_work: { poi: "netrack", spots: "netrack", label: "Kiểm tra tủ mạng demo", icon: "🌐", dur: 12, anim: "make", effects: { energy: -4 }, work: 8, bubble: "🌐 Đi lại dây mạng tủ demo" },
+  parking_check: { poi: "parking", spots: "parking", label: "Dắt xe đi giao máy", icon: "🛵", dur: 8, anim: "reach", effects: { fun: 10 }, bubble: "🛵 Đi giao máy cho khách nha!" },
+  lobby_greet: { poi: "icare_lobby", spots: "lobbyWait", label: "Ngồi tư vấn khách ở sảnh", icon: "🛎️", dur: 14, anim: "talk", effects: { social: 18 }, work: 6, bubble: "🛎️ Dạ anh chị cần hỗ trợ gì ạ?" },
+  meet_big: { poi: "meet_big", spots: "meetBig", label: "Dự họp trực tuyến", icon: "🎥", dur: 40, anim: "listen", effects: { social: 12, energy: -4 }, work: 14, bubble: "🎥 Vào họp trực tuyến thôi!" },
+  meet_small: { poi: "meet_small", spots: "meetSmall", label: "Họp nhóm phòng họp nhỏ", icon: "🗣️", dur: 30, anim: "listen", effects: { social: 14 }, work: 12, bubble: "🗣️ Họp nhanh nhóm mình nha!" },
+  party_go: { poi: "party_table", label: "Lên Party Room", icon: "🍻", approach: spot(40.5, 5.2, Math.PI / 2), floor: 5, dur: 0.6, anim: "cheer", effects: { fun: 6 }, bubble: "🍻 Lên Party Room chơi thôi!", partyJoin: true }
+});
+// Tầng của từng hoạt động (theo đồ vật / danh sách chỗ)
+const POI_FLOOR = Object.fromEntries(POIS_3D.map((p) => [p.id, p.floor]));
+Object.values(ACTIVITIES).forEach((d) => {
+  if (d.floor || d.dynamicFloor) return;
+  if (d.spots) d.floor = SPOT_LISTS[d.spots][0].floor;
+  else if (d.poi) d.floor = POI_FLOOR[d.poi] || 2;
+});
+
 // Danh sách hành động hiện trên menu của mỗi đồ vật
 export const POI_ACTIONS = {
   water: ["water_drink", "water_take"],
@@ -122,17 +152,31 @@ export const POI_ACTIONS = {
   dining: ["dining_eat", "dining_chill"],
   sofa: ["sofa_rest", "sofa_phone"],
   milktea: MILKTEA_FLAVORS.map((f) => `milktea_${f.id}`),
-  robot: ["robot_play"]
+  robot: ["robot_play"],
+  football: ["sport_football"],
+  pickle: ["sport_pickle"],
+  badminton: ["sport_badminton"],
+  chess: ["sport_chess"],
+  gym: ["gym_run", "gym_lift"],
+  rooftop: ["rooftop_view", "rooftop_bench"],
+  tgd_glass: ["tgd_glass"],
+  cleanroom: ["cleanroom_work"],
+  netrack: ["netrack_work"],
+  parking: ["parking_check"],
+  icare_lobby: ["lobby_greet"],
+  meet_big: ["meet_big"],
+  meet_small: ["meet_small"]
 };
+for (let f = 1; f <= 6; f++) POI_ACTIONS[`water_f${f}`] = ["floor_water", "floor_coffee"];
 
 export const EMOTES = ["emote_stretch", "emote_dance", "emote_think", "emote_laugh", "emote_call"];
 
 const NEED_SOURCES = {
-  thirst: ["water_drink", "water_drink", "milktea_tranchau", "milktea_dao", "hob_tea"],
+  thirst: ["floor_water", "floor_water", "floor_water", "water_drink", "milktea_tranchau", "milktea_dao"],
   hunger: ["fridge_lunch", "hob_noodle", "fridge_snack", "micro_popcorn"],
-  energy: ["pcoffee_make", "coffee_make", "sofa_rest", "pcoffee_espresso"],
-  social: ["__talk", "__talk", "dining_chill"],
-  fun: ["milktea_matcha", "milktea_cheese", "sofa_phone", "robot_play", "emote_dance"]
+  energy: ["floor_coffee", "floor_coffee", "pcoffee_make", "sofa_rest", "rooftop_bench"],
+  social: ["__talk", "__talk", "__talk", "dining_chill", "party_go"],
+  fun: ["sport_football", "sport_badminton", "sport_pickle", "sport_chess", "gym_run", "gym_lift", "rooftop_view", "party_go", "milktea_matcha", "emote_dance"]
 };
 
 // ===== Tương tác xã hội =====
@@ -214,6 +258,14 @@ export function buildHeldMesh(kind, color) {
       p.position.set(Math.cos(i * 1.3) * 0.045, -0.1, Math.sin(i * 1.3) * 0.045);
       g.add(p);
     }
+  } else if (kind === "racket" || kind === "paddle") {
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), m("#111827"));
+    handle.position.y = 0.05;
+    const head = kind === "racket"
+      ? new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.015, 6, 14), m("#e11d48"))
+      : new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.03), m("#2563eb"));
+    head.position.y = kind === "racket" ? 0.33 : 0.32;
+    g.add(handle, head);
   } else if (kind === "water" || kind === "tea") {
     g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.18, 12), m(kind === "tea" ? "#d97706" : "#7dd3fc", { transparent: true, opacity: 0.75 })));
   } else if (kind === "lunchbox") {
@@ -276,7 +328,9 @@ const HELD_LABEL = {
   liquor: "🥃 Đang cầm ly rượu",
   mic: "🎤 Đang cầm micro",
   cig: "🚬 Đang cầm điếu thuốc",
-  cue: "🎱 Đang cầm cơ bida"
+  cue: "🎱 Đang cầm cơ bida",
+  racket: "🏸 Đang cầm vợt cầu lông",
+  paddle: "🏓 Đang cầm vợt pickleball"
 };
 const SIP_EFFECTS = {
   coffee: { energy: 10, thirst: 4 },
@@ -382,8 +436,10 @@ export function createLifeSim(ctx) {
   }
 
   // ----- Reservations -----
-  function reserve(prefix, list, id) {
-    for (let i = 0; i < list.length; i++) {
+  function reserve(prefix, list, id, shuffle = false) {
+    const order = list.map((_, i) => i);
+    if (shuffle) order.sort(() => Math.random() - 0.5);
+    for (const i of order) {
       const key = `${prefix}${i}`;
       if (!reserved[key] || reserved[key] === id) {
         reserved[key] = id;
@@ -467,12 +523,12 @@ export function createLifeSim(ctx) {
         const ang = base + off;
         const x = b.x + Math.sin(ang) * dist;
         const z = b.z + Math.cos(ang) * dist;
-        if (!ctx.collides(x, z, 0.3)) {
-          return spot(x, z, Math.atan2(b.x - x, b.z - z));
+        if (!ctx.collides(x, z, 0.3, b.floor)) {
+          return { ...spot(x, z, Math.atan2(b.x - x, b.z - z)), floor: b.floor };
         }
       }
     }
-    return spot(b.x + 1, b.z + 1, 0);
+    return { ...spot(b.x + 1, b.z + 1, 0), floor: b.floor };
   }
 
   function startNext(id) {
@@ -530,11 +586,27 @@ export function createLifeSim(ctx) {
           const w = reserve("barwait", BAR_WAIT, id);
           approach = w ? BAR_WAIT[w.index] : spot(-26.5, 3.7 + (Math.random() - 0.5) * 3, FACE_LEFT);
           s.queue.unshift(item);
-          s.cur = { type: "queue", def: { icon: "⏳", label: "Xếp hàng chờ quầy trà sữa", anim: "wait" }, approach, phase: "walk", t: 0, walkT: 0, stuck: 0 };
+          s.cur = { type: "queue", def: { icon: "⏳", label: "Xếp hàng chờ quầy trà sữa", anim: "wait" }, approach: { ...approach, floor: 2 }, phase: "walk", t: 0, walkT: 0, stuck: 0 };
           return;
         }
       }
+      if (def.spots) {
+        const list = SPOT_LISTS[def.spots];
+        const r = reserve(def.spots, list, id, true);
+        if (!r) {
+          ctx.say(id, "😕 Hết chỗ rồi, để lúc khác...", 2400);
+          continue;
+        }
+        approach = list[r.index];
+        sit = approach.sit ? approach : null;
+        seatType = approach.sit ? "spot" : null;
+      }
       if (def.sip && !s.held) continue;
+      let floor = ctx.actors[id].floor;
+      if (def.seat === "desk") floor = member.floor || floor;
+      else if (def.spots) floor = approach.floor;
+      else if (!def.dynamicFloor && def.floor) floor = def.floor;
+      if (approach) approach = { ...approach, floor };
       s.cur = { type: "act", act: item.act, def, approach, sit, seatType, phase: approach ? "walk" : "do", t: 0, walkT: 0, stuck: 0, said: 0 };
       if (!approach) beginDo(id);
       return;
@@ -551,12 +623,14 @@ export function createLifeSim(ctx) {
     actor.moving = false;
     if (cur.approach) {
       const p = cur.sit || cur.approach;
+      if (cur.approach.floor && actor.floor !== cur.approach.floor) ctx.setFloor?.(id, cur.approach.floor);
       actor.x = p.x;
       actor.z = p.z;
       actor.rotY = p.rotY;
     }
     actor.seated = Boolean(cur.sit);
     actor.anim = cur.def.anim || null;
+    if (cur.def.clearHeldEnd && cur.def.hold) setHeld(id, cur.def.hold);
     if (cur.def.appliance) {
       ctx.pantry?.setActive(cur.def.appliance, true);
       cur.applianceOn = true;
@@ -630,8 +704,8 @@ export function createLifeSim(ctx) {
         ps.cur = null;
       }
     } else {
-      if (def.clearHeld) setHeld(id, null);
-      if (def.hold) setHeld(id, def.hold, def.holdColor);
+      if (def.clearHeld || def.clearHeldEnd) setHeld(id, null);
+      if (def.hold && !def.clearHeldEnd) setHeld(id, def.hold, def.holdColor);
       if (def.sip && s.held) {
         s.sips += 1;
         if (s.sips >= 3) {
@@ -655,6 +729,7 @@ export function createLifeSim(ctx) {
     s.cur = null;
     hudTimer = 0;
     if (id === ctx.controlledId()) ctx.publishPose?.(true);
+    ctx.onActivityDone?.(id, cur.act, def);
   }
 
   // ----- Per-frame update -----
@@ -688,7 +763,7 @@ export function createLifeSim(ctx) {
       } else {
         actor.moving = false;
         cur.t += dt;
-        if (cur.t > 30) {
+        if (cur.t > 75) {
           actor.anim = null;
           s.cur = null;
         }
@@ -698,31 +773,20 @@ export function createLifeSim(ctx) {
 
     if (cur.phase === "walk") {
       actor.moving = false;
-      if (!cur.path) cur.path = ctx.buildWalkPath(actor.x, actor.z, cur.approach.x, cur.approach.z);
+      const tf = cur.approach.floor || actor.floor;
+      if (!cur.path) cur.path = ctx.buildWalkPath(actor.x, actor.z, cur.approach.x, cur.approach.z, actor.floor, tf);
       cur.walkT += dt;
-      const wp = cur.path[0];
-      if (!wp || cur.walkT > 30) {
+      // đi xuyên tầng lâu hơn → nới thời gian chờ
+      const limit = tf !== actor.floor || cur.path.some((w) => w.ride) ? 90 : 40;
+      if (!cur.path.length || cur.walkT > limit) {
+        if (actor.floor !== tf) ctx.setFloor?.(id, tf);
         beginDo(id);
         return;
       }
-      const dx = wp.x - actor.x;
-      const dz = wp.z - actor.z;
-      if (Math.hypot(dx, dz) < 0.3) {
-        cur.path.shift();
-        if (!cur.path.length) beginDo(id);
-      } else {
-        const sp = id === ctx.controlledId() ? 6.2 : 3.4;
-        const ok = ctx.moveActorToward(actor, dx, dz, sp, dt);
-        if (!ok) {
-          cur.stuck += dt;
-          if (cur.stuck > 0.5) {
-            cur.path.shift();
-            cur.stuck = 0;
-            if (!cur.path.length) beginDo(id);
-          }
-        }
-        if (id === ctx.controlledId()) ctx.publishPose?.(false);
-      }
+      const sp = id === ctx.controlledId() ? 6.2 : 3.6;
+      const st = ctx.stepPath(actor, cur.path, sp, dt);
+      if (st === "arrived") beginDo(id);
+      if (id === ctx.controlledId()) ctx.publishPose?.(false);
       return;
     }
 
@@ -755,22 +819,34 @@ export function createLifeSim(ctx) {
     }
   }
 
+  // "Có ai ở gần không" — tính lại mỗi 0,5s theo từng tầng (thay vì O(n²) mỗi khung hình)
+  const nearMap = {};
+  let nearTimer = 0;
+  function refreshNear() {
+    const byFloor = {};
+    ids.forEach((id) => {
+      const a = ctx.actors[id];
+      (byFloor[a.floor] = byFloor[a.floor] || []).push(id);
+    });
+    Object.values(byFloor).forEach((list) => {
+      list.forEach((id) => {
+        const a = ctx.actors[id];
+        nearMap[id] = list.some((oid) => oid !== id && Math.abs(ctx.actors[oid].x - a.x) < 3.2 && Math.hypot(ctx.actors[oid].x - a.x, ctx.actors[oid].z - a.z) < 3.2);
+      });
+    });
+  }
   function decay(dt) {
     const k = (dt / 60) * speed;
+    nearTimer -= dt;
+    if (nearTimer <= 0) {
+      nearTimer = 0.5;
+      refreshNear();
+    }
     ids.forEach((id) => {
       const s = L[id];
       const actor = ctx.actors[id];
       const working = actor.seated && s.cur?.def?.work;
-      // Có người ở gần thì nhu cầu giao lưu giảm chậm hơn
-      let near = false;
-      for (const oid of ids) {
-        if (oid === id) continue;
-        const o = ctx.actors[oid];
-        if (Math.hypot(o.x - actor.x, o.z - actor.z) < 3.2) {
-          near = true;
-          break;
-        }
-      }
+      const near = Boolean(nearMap[id]);
       NEEDS.forEach((n) => {
         let r = n.decay;
         if (n.id === "energy" && working) r *= 1.6;
@@ -807,7 +883,11 @@ export function createLifeSim(ctx) {
     if (val < 45) {
       const choice = pick(NEED_SOURCES[needId]);
       if (choice === "__talk") {
-        const candidates = ids.filter((o) => o !== id && o !== ctx.controlledId() && !ctx.isRemote(o) && !isBusy(o) && !ctx.actors[o].aiTarget);
+        const me = ctx.actors[id];
+        const free = (o) => o !== id && o !== ctx.controlledId() && !ctx.isRemote(o) && !isBusy(o) && !ctx.actors[o].aiTarget && !ctx.isGuest?.(o) && !ctx.actors[o].rideT;
+        const sameFloor = ids.filter((o) => free(o) && ctx.actors[o].floor === me.floor);
+        // 75% rủ người cùng tầng, 25% đi sang tầng/phòng khác giao lưu
+        const candidates = sameFloor.length && Math.random() < 0.75 ? sameFloor : ids.filter(free);
         if (candidates.length) {
           const partner = pick(candidates);
           queueSocial(id, partner, pick(["talk", "talk", "joke", "compliment", "vent"]));
@@ -853,9 +933,17 @@ export function createLifeSim(ctx) {
       if (!el) return;
       const m = moodOf(s.needs);
       const icon = s.cur?.def?.icon || (s.cur?.type === "social" ? "💬" : s.cur?.type === "listen" ? "👂" : "");
-      el.textContent = icon ? `${m.emoji}${icon}` : m.emoji;
-      el.title = `Tâm trạng: ${m.label}`;
-      el.classList.toggle("alert", m.score < 34);
+      const txt = icon ? `${m.emoji}${icon}` : m.emoji;
+      if (el._t !== txt) {
+        el._t = txt;
+        el.textContent = txt;
+        el.title = `Tâm trạng: ${m.label}`;
+      }
+      const al = m.score < 34;
+      if (el._a !== al) {
+        el._a = al;
+        el.classList.toggle("alert", al);
+      }
     });
   }
 
@@ -1004,8 +1092,20 @@ export function createLifeSim(ctx) {
     }
   }
 
+  // Ai đang chơi ở danh sách chỗ (cho bóng/cầu bay qua lại)
+  function playersAt(key) {
+    const out = [];
+    Object.entries(reserved).forEach(([k, id]) => {
+      if (!k.startsWith(key) || !/^\d+$/.test(k.slice(key.length))) return;
+      const cur = L[id]?.cur;
+      if (cur && cur.phase === "do" && cur.def?.spots === key) out.push(id);
+    });
+    return out;
+  }
+
   return {
     update,
+    playersAt,
     isBusy,
     queue,
     queueSocial,
@@ -1240,6 +1340,45 @@ export function applyActionAnim(actor, elapsed) {
       L.x = -0.5 + Math.max(0, Math.sin(t * 6 + ph)) * -1.6;
       R.x = -0.5 + Math.max(0, Math.sin(t * 6 + ph + 0.4)) * -1.6;
       break;
+    case "kick": {
+      standLegs();
+      const c = Math.sin(t * 7 + ph);
+      f.leftLegPivot.rotation.x = c * 0.6;
+      f.rightLegPivot.rotation.x = -c * 0.6 + Math.max(0, Math.sin(t * 2.3 + ph)) * -0.9;
+      L.x = -c * 0.7;
+      R.x = c * 0.7;
+      f.body.position.y = Math.abs(c) * 0.08;
+      break;
+    }
+    case "run": {
+      standLegs();
+      const c = Math.sin(t * 11 + ph);
+      f.leftLegPivot.rotation.x = c * 0.7;
+      f.rightLegPivot.rotation.x = -c * 0.7;
+      L.x = -c * 0.8;
+      R.x = c * 0.8;
+      f.body.position.y = Math.abs(c) * 0.1;
+      break;
+    }
+    case "swing": {
+      standLegs();
+      const c = (t * 1.4 + ph) % 1.6;
+      const hit = c < 0.5 ? Math.sin((c / 0.5) * Math.PI) : 0;
+      R.x = -1.2 - hit * 1.4;
+      R.z = -0.4 + hit * 0.9;
+      L.x = -0.5;
+      f.body.rotation.y = hit * 0.4;
+      f.body.position.y = Math.abs(Math.sin(t * 5 + ph)) * 0.05;
+      break;
+    }
+    case "lift": {
+      if (actor.seated) sitLegs(); else standLegs();
+      const up = (Math.sin(t * 2.4 + ph) + 1) / 2;
+      L.x = -1.6 - up * 1.2;
+      R.x = -1.6 - up * 1.2;
+      head.rotation.x = -0.15;
+      break;
+    }
     case "highfive":
       R.x = -2.8;
       R.z = 0.1;

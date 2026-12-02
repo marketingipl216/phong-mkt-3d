@@ -468,7 +468,7 @@ function createIplRobot() {
   return { group: g, waveArm };
 }
 
-export function buildIplOfficeWorld(scene) {
+export function buildIplOfficeWorld(scene, opts = {}) {
   const world = new THREE.Group();
   scene.add(world);
 
@@ -632,7 +632,7 @@ export function buildIplOfficeWorld(scene) {
     ctx.font = "900 62px 'Be Vietnam Pro', Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("PANTRY  🧋", w / 2, h / 2 + 4);
+    ctx.fillText(opts.leftDoorSign || "PANTRY  🧋", w / 2, h / 2 + 4);
   });
   const pantrySign = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 0.8),
@@ -1113,8 +1113,8 @@ export function buildIplOfficeWorld(scene) {
     world.add(p);
   });
 
-  // 10. Floating 3D POI Pins (CSS2DObject)
-  POIS_3D.forEach((poi) => {
+  // 10. Floating 3D POI Pins (CSS2DObject) — tòa nhà nhiều tầng tự tạo ghim theo tầng (opts.pins = false)
+  (opts.pins === false ? [] : POIS_3D).forEach((poi) => {
     const pin = document.createElement("button");
     pin.type = "button";
     pin.className = "poi-3d-pin" + (poi.id === "chotech" ? " poi-chotech" : "") + (poi.pantry ? " poi-pantry" : "") + (poi.id === "milktea" ? " poi-milktea" : "") + (poi.party ? " poi-party" : "");
